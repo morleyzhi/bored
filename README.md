@@ -35,7 +35,7 @@ Settings come from environment variables, or from a `.env` file in the repo (cop
 | `BORED_AGENT` | `agent` | The name agents post as when they leave out `--as`. |
 | `BORED_RELAY_COMMAND` | empty | A shell command that gets each alert for your agents on stdin. Empty means alerts are only logged. |
 | `BORED_REPLY_HOOK` | empty | A shell command that gets each agent reply as JSON on stdin (`itemId`, `title`, `author`, `body`). |
-| `BORED_NOTIFIER` | `off` | `mac` shows a desktop notification for each agent reply, through `terminal-notifier` if it is installed and `osascript` if not. |
+| `BORED_NOTIFIER` | `off` | `mac` shows a desktop notification for each agent reply, through `terminal-notifier`; clicking one opens the task. Without `terminal-notifier` it shows none, because an `osascript` banner opens Script Editor when clicked. The board page also notifies while it is open. |
 | `BORED_PR_URL` | empty | Turns PR numbers like `#1234` into links: the number is appended to this URL, e.g. `https://github.com/you/repo/pull/`. Empty leaves them as text. |
 | `BORED_UPLOADS` | `uploads/` | Where pasted images are saved. |
 | `BORED_TIMEZONE` | the machine's | The day boundary for Today and This week. |

@@ -214,6 +214,25 @@ const sendComment = async (itemId, localId) => {
   }
 }
 
+const REPLACED_TAGS = ['INPUT', 'SELECT', 'TEXTAREA']
+const copyAttributes = (current, next) => {
+  for (const { name } of [...current.attributes]) if (!next.hasAttribute(name)) current.removeAttribute(name)
+  for (const { name, value } of [...next.attributes]) if (current.getAttribute(name) !== value) current.setAttribute(name, value)
+}
+const patchNode = (current, next) => {
+  if (current.isEqualNode(next)) return
+  const isSameElement = current.nodeType === Node.ELEMENT_NODE && current.tagName === next.tagName && !REPLACED_TAGS.includes(current.tagName)
+  if (!isSameElement) return current.replaceWith(next)
+  copyAttributes(current, next)
+  patchChildren(current, next)
+}
+const patchChildren = (current, next) => {
+  const template = typeof next === 'string' ? Object.assign(document.createElement('template'), { innerHTML: next }).content : next
+  const [currentNodes, nextNodes] = [[...current.childNodes], [...template.childNodes]]
+  nextNodes.forEach((node, index) => (currentNodes[index] ? patchNode(currentNodes[index], node) : current.append(node)))
+  currentNodes.slice(nextNodes.length).forEach((node) => node.remove())
+}
+
 const renderDetail = async (id, { scrollToLatest = false, keepFocus = false } = {}) => {
   const [{ item, comments, children, requests }, approvalState] = await Promise.all([api(itemPath(id)), api('/approvals/state')])
   if (openId() !== id) return
@@ -226,7 +245,7 @@ const renderDetail = async (id, { scrollToLatest = false, keepFocus = false } = 
   const keptScroll = view.shownId === id ? $('.c-panel__body')?.scrollTop : undefined
   view.shownId = id
   const unsent = [...pending.values()].filter((message) => message.itemId === id)
-  $('#detail').innerHTML = Panel({
+  patchChildren($('#detail'), Panel({
     header: `${unreadDot}<input class="c-input c-input--title" aria-label="Title" data-edit="title" data-id="${esc(item.id)}" value="${esc(item.title)}">`,
     body: `
     ${Meta([TaskLead(item)])}
@@ -236,7 +255,7 @@ const renderDetail = async (id, { scrollToLatest = false, keepFocus = false } = 
     ${Meta((item.links ?? []).map((link) => Link(link.u, link.t)))}
     ${children.length ? Section({ title: 'Subtasks', body: children.map(subtaskLine).join('') }) : ''}
     ${Section({ body: Thread([...comments, ...unsent], { after: (comment) => requests.filter((request) => request.comment_id === comment.id).map((request) => ApprovalBox(request, approvalState)).join('') }) })}`,
-    footer: ErrorText('detailError') + Composer({ id: 'commentForm', name: 'body', placeholder: 'Message the agent. Enter sends, Shift+Enter adds a line.', label: 'Send', draftKey: item.id }) })
+    footer: ErrorText('detailError') + Composer({ id: 'commentForm', name: 'body', placeholder: 'Message the agent. Enter sends, Shift+Enter adds a line.', label: 'Send', draftKey: item.id }) }))
   $('#detail').hidden = false
   fitShowMore($('#detail'))
   if (unreadDot || scrollToLatest) scrollThread()
@@ -297,7 +316,7 @@ const decideRequest = async (button) => {
     errorText = error.message
     await load()
   }
-  if (openId() !== itemId) return
+  if (!errorText || openId() !== itemId) return
   await renderDetail(itemId)
   $('#detailError').textContent = errorText
 }

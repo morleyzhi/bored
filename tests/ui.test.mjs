@@ -180,3 +180,39 @@ test('Copy on a multi-line copy block copies its newlines', async () => {
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'first line\nsecond line')
   await context.close()
 })
+
+test('clicking the browser notification for an agent reply opens that task', async () => {
+  const taskId = await newTask('Notification click test')
+  const page = await browser.newPage()
+  await page.addInitScript(() => {
+    window.shown = []
+    window.Notification = class {
+      static permission = 'granted'
+      constructor(title, options) { window.shown.push(this); Object.assign(this, { title, ...options }) }
+    }
+  })
+  await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
+  run('board-reply', [taskId, 'Reply that notifies.', '--as', 'test-agent'])
+  await page.waitForFunction((id) => window.shown.some((note) => note.tag === id), taskId)
+  await page.evaluate((id) => window.shown.find((note) => note.tag === id).onclick(), taskId)
+  assert.equal(await page.evaluate(() => location.hash), `#${taskId}`)
+  await page.close()
+})
+
+test('approving a request updates the panel in place without rebuilding it', async () => {
+  const taskId = await newTask('Approve in place test')
+  run('board-reply', ['--approve', 'post_review', '--target', 'pg#1@abcdef1', taskId, 'Approve to post.', '--as', 'test-agent'])
+  const page = await browser.newPage()
+  await page.route('**/api/approvals/state', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ isEnabled: true, isPaired: true }) }))
+  await page.route(/\/api\/approvals\/\d+$/, async (route) => {
+    await db.query("update board_items set state = 'work', action = 'Approved', updated = now() where id = $1", [taskId])
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ isMovedToWork: true }) })
+  })
+  await page.goto(`${BASE}/#${taskId}`, { waitUntil: 'networkidle' })
+  await page.evaluate(() => { document.querySelector('.c-thread').isOriginal = true })
+  await page.click('[data-decide$=":approve"]')
+  await page.waitForTimeout(1500)
+  assert.equal(await page.evaluate(() => document.querySelector('.c-thread').isOriginal), true)
+  assert.equal(await page.inputValue('[data-edit="state"]').catch(() => page.evaluate(() => document.querySelector('[data-edit="state"]').value)), 'work')
+  await page.close()
+})

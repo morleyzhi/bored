@@ -6,10 +6,8 @@ import { CONFIG, ROOT } from './config.mjs'
 
 const BOARD_URL = `http://127.0.0.1:${CONFIG.port}`
 const APP_NAME = 'Bored'
-const OSASCRIPT_BANNER = 'on run argv\ndisplay notification (item 3 of argv) with title (item 1 of argv) subtitle (item 2 of argv)\nend run'
 
-const findOnPath = (name) =>
-  CONFIG.path.split(delimiter).map((dir) => join(dir, name)).find((path) => existsSync(path))
+const findOnPath = (name, path) => (path ?? '').split(delimiter).map((dir) => join(dir, name)).find((file) => existsSync(file))
 
 const run = (file, args) => new Promise((done) => execFile(file, args, (error) => done(error?.message)))
 
@@ -17,11 +15,15 @@ const notAFlag = (text) => text.replace(/^-/, '\u2022')
 export const terminalNotifierArgs = ({ title, body, itemId }) =>
   ['-title', APP_NAME, '-subtitle', notAFlag(title), '-message', notAFlag(body), '-open', `${BOARD_URL}/#${encodeURIComponent(itemId)}`, '-group', `board-${itemId}`]
 
-export const macNotification = ({ title, body, itemId }) => {
-  if (CONFIG.notifier !== 'mac') return
-  const notifier = findOnPath('terminal-notifier')
-  if (!notifier) return run('/usr/bin/osascript', ['-e', OSASCRIPT_BANNER, APP_NAME, title, body])
-  return run(notifier, terminalNotifierArgs({ title, body, itemId }))
+export const notificationCommand = ({ title, body, itemId, path = CONFIG.path }) => {
+  const notifier = findOnPath('terminal-notifier', path)
+  return notifier ? [notifier, terminalNotifierArgs({ title, body, itemId })] : null
+}
+
+export const macNotification = async (message) => {
+  if (CONFIG.notifier !== 'mac') return null
+  const command = notificationCommand(message)
+  return command ? run(...command) : null
 }
 
 const runReplyHook = ({ item, comment }) => {
