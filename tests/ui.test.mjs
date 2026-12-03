@@ -121,3 +121,51 @@ test('a click on a card that just moved under the pointer does not open it', asy
   assert.notEqual(await page.evaluate(() => location.hash.slice(1)), movedIn)
   await page.close()
 })
+
+const LONG_ASK = Array.from({ length: 40 }, (_, index) => `Line ${index + 1} of a long ask`).join('\n')
+const askBox = '.c-fieldlist .c-more'
+const openLongAsk = async () => {
+  const taskId = await newTask(LONG_ASK)
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } })
+  await page.goto(`${BASE}/#${taskId}`, { waitUntil: 'networkidle' })
+  await page.waitForSelector(askBox)
+  return { taskId, page, toggle: page.locator(`${askBox} [data-more-toggle]`).first() }
+}
+
+test('a long ask is cut to about 10 lines with a Show more button', async () => {
+  const { page, toggle } = await openLongAsk()
+  assert.equal(await toggle.textContent(), 'Show more')
+  assert.ok(await toggle.isVisible())
+  const height = await page.locator(`${askBox} .c-more__body`).first().evaluate((body) => body.clientHeight / parseFloat(getComputedStyle(body).lineHeight))
+  assert.ok(height > 9 && height < 11, `shows ${height} lines`)
+  await page.close()
+})
+
+test('a short field has no Show more button', async () => {
+  const taskId = await newTask('A short ask')
+  const page = await browser.newPage()
+  await page.goto(`${BASE}/#${taskId}`, { waitUntil: 'networkidle' })
+  await page.waitForSelector(askBox)
+  assert.equal(await page.locator(`${askBox} [data-more-toggle]:visible`).count(), 0)
+  await page.close()
+})
+
+test('Show more expands the ask and keeps the button where it was on screen', async () => {
+  const { page, toggle } = await openLongAsk()
+  const before = (await toggle.boundingBox()).y
+  await toggle.click()
+  assert.equal(await toggle.textContent(), 'Show less')
+  assert.ok(await page.locator(`${askBox} .c-more__body`).first().evaluate((body) => body.scrollHeight <= body.clientHeight + 1))
+  await toggle.click()
+  assert.ok(Math.abs((await toggle.boundingBox()).y - before) < 2)
+  await page.close()
+})
+
+test('an expanded ask stays expanded when an agent reply re-renders the task', async () => {
+  const { taskId, page, toggle } = await openLongAsk()
+  await toggle.click()
+  run('board-reply', [taskId, 'An agent reply.', '--as', 'test-agent'])
+  await page.waitForSelector('text=An agent reply.')
+  assert.equal(await page.locator(`${askBox} [data-more-toggle]`).first().textContent(), 'Show less')
+  await page.close()
+})

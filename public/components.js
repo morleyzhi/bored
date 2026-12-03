@@ -147,8 +147,34 @@ const Grid = (cards, emptyText = '') => (cards.length ? `<div class="c-grid">${c
 
 const List = (rows, emptyText) => (rows.length ? `<ol class="c-list">${rows.join('')}</ol>` : Empty(emptyText))
 
-const FieldList = (pairs) => `<dl class="c-fieldlist">${pairs.filter(([, value]) => value)
-  .map(([label, value]) => `<dt>${esc(label)}</dt><dd>${linkify(value)}</dd>`).join('')}</dl>`
+const ShowMore = (html, key) => `<div class="c-more" ${attrs({ 'data-more': key })}><div class="c-more__body">${html}</div><button class="c-button c-more__toggle" type="button" data-more-toggle hidden>Show more</button></div>`
+
+const expandedText = new Set()
+const setMoreOpen = (box, isOpen) => {
+  box.classList.toggle('c-more--open', isOpen)
+  box.querySelector('.c-more__toggle').textContent = isOpen ? 'Show less' : 'Show more'
+}
+const fitShowMore = (root) => root.querySelectorAll('.c-more').forEach((box) => {
+  setMoreOpen(box, false)
+  const body = box.querySelector('.c-more__body')
+  const isOverflowing = body.scrollHeight > body.clientHeight + 1
+  box.classList.toggle('c-more--overflow', isOverflowing)
+  box.querySelector('.c-more__toggle').hidden = !isOverflowing
+  setMoreOpen(box, isOverflowing && expandedText.has(box.dataset.more))
+})
+const toggleMore = (button) => {
+  const box = button.closest('.c-more')
+  const isOpen = !box.classList.contains('c-more--open')
+  if (isOpen) expandedText.add(box.dataset.more)
+  else expandedText.delete(box.dataset.more)
+  const scroller = box.closest('.c-scroll') ?? document.scrollingElement
+  const top = button.getBoundingClientRect().top
+  setMoreOpen(box, isOpen)
+  scroller.scrollTop += button.getBoundingClientRect().top - top
+}
+
+const FieldList = (pairs, { moreKey = 'fields' } = {}) => `<dl class="c-fieldlist">${pairs.filter(([, value]) => value)
+  .map(([label, value]) => `<dt>${esc(label)}</dt><dd>${ShowMore(linkify(value), `${moreKey}:${label}`)}</dd>`).join('')}</dl>`
 
 const relativeTime = (time) => {
   const seconds = Math.max(0, Math.round((Date.now() - new Date(time)) / 1000))
@@ -168,7 +194,7 @@ const Comment = (comment, { isContinued = false } = {}) => `<div class="c-messag
   <div class="c-message__gutter">${isContinued ? '' : Avatar(comment.author)}</div>
   <div class="c-message__main">
     ${isContinued ? '' : `<div class="c-message__header"><span class="c-message__author">${esc(comment.author)}</span>${comment.status ? '' : Time(comment.created)}</div>`}
-    ${comment.body ? `<div class="c-message__body">${Markdown(comment.body)}</div>` : ''}${Images(comment.images)}${messageStatus(comment)}
+    ${comment.body ? ShowMore(`<div class="c-message__body">${Markdown(comment.body)}</div>`, `comment:${comment.id ?? comment.localId}`) : ''}${Images(comment.images)}${messageStatus(comment)}
   </div></div>`
 
 const isSameGroup = (previous, comment) => previous && previous.author === comment.author && !previous.status && new Date(comment.created) - new Date(previous.created) < GROUP_MS

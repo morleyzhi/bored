@@ -201,6 +201,7 @@ const sendComment = async (itemId, localId) => {
     $('.c-thread .c-empty')?.remove()
     $('.c-thread').insertAdjacentHTML('beforeend', Comment(message))
   }
+  fitShowMore($('.c-thread'))
   scrollThread()
   try {
     await api(itemPath(itemId, '/comments'), { method: 'POST', body: { body: message.body, imageIds: message.imageIds } })
@@ -230,13 +231,14 @@ const renderDetail = async (id, { scrollToLatest = false, keepFocus = false } = 
     body: `
     ${Meta([TaskLead(item)])}
     ${Meta([Select({ label: 'State', options: Object.entries(STATE_LABELS), current: item.state, 'data-edit': 'state', 'data-id': item.id }), PriorityImpactControl(item), itemFlags(item)])}
-    ${FieldList([['Ask', item.ask], ['Waiting on', item.waiting_on], ['Why', item.why], ['Next step', item.action], ['Command', item.cmd], ['Outcome', item.outcome], ['Context', item.context], ['Done', item.done_at]])}
+    ${FieldList([['Ask', item.ask], ['Waiting on', item.waiting_on], ['Why', item.why], ['Next step', item.action], ['Command', item.cmd], ['Outcome', item.outcome], ['Context', item.context], ['Done', item.done_at]], { moreKey: item.id })}
     ${Images(item.images)}
     ${Meta((item.links ?? []).map((link) => Link(link.u, link.t)))}
     ${children.length ? Section({ title: 'Subtasks', body: children.map(subtaskLine).join('') }) : ''}
     ${Section({ body: Thread([...comments, ...unsent], { after: (comment) => requests.filter((request) => request.comment_id === comment.id).map((request) => ApprovalBox(request, approvalState)).join('') }) })}`,
     footer: ErrorText('detailError') + Composer({ id: 'commentForm', name: 'body', placeholder: 'Message the agent. Enter sends, Shift+Enter adds a line.', label: 'Send', draftKey: item.id }) })
   $('#detail').hidden = false
+  fitShowMore($('#detail'))
   if (unreadDot || scrollToLatest) scrollThread()
   else if (keptScroll !== undefined) $('.c-panel__body').scrollTop = keptScroll
   keepDecisionRowInPlace()
@@ -345,6 +347,7 @@ document.addEventListener('click', (event) => {
     Notification.requestPermission()
   }
   const target = event.target
+  if (target.dataset.moreToggle !== undefined) return toggleMore(target)
   if (target.dataset.decide) return decideRequest(target)
   if (target.dataset.copy !== undefined) return copyText(target)
   if (target.matches('.c-copy__input')) return target.select()

@@ -15,5 +15,11 @@ document.getElementById('gallery').innerHTML = `${HeaderRow({ tag: 'header', isB
   ${block('TaskCard', Grid([TaskCard(needsYou), TaskCard(sample), TaskCard(unclaimed)]))}
   ${block('DoneRow in a List', List(done.map(DoneRow)))}
   ${block('FieldList', FieldList([['Holder', 'web-agent'], ['Why', sample.why], ['Context', 'Created on the board by owner']]))}
+  ${block('ShowMore', ShowMore(Array.from({ length: 16 }, (_, index) => `Line ${index + 1} of a long ask.`).join('<br>'), 'gallery:long') + ShowMore('A short ask shows no button.', 'gallery:short'))}
   ${block('Thread and Composer', Thread(comments) + Composer({ id: 'demo', name: 'body', placeholder: 'Feedback for the agent', label: 'Send', draftKey: 'gallery' }))}
   ${block('Empty and ErrorText', Empty('Nothing needs you right now.') + '<p class="c-error">Set an impact (High, Medium or Low) before marking it done</p>')}`
+
+fitShowMore(document)
+document.addEventListener('click', (event) => {
+  if (event.target.dataset.moreToggle !== undefined) toggleMore(event.target)
+})
