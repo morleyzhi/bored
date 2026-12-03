@@ -1,6 +1,5 @@
 import { createServer } from 'node:http'
-import { readFile } from 'node:fs/promises'
-import { createReadStream } from 'node:fs'
+import { open, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { alertAgents, deliverPending, relayToAgents, waitForDeliveryThenExit } from './alerts.mjs'
 import { CONFIG } from './config.mjs'
@@ -88,9 +87,11 @@ const imageList = (paths) => (paths.length ? `\nImages (one file path per line):
 const sendImage = async (res, id) => {
   const image = await getImage(id)
   if (!image) return send(res, 404, { error: 'No such image' })
+  const file = await open(image.path).catch(() => null)
+  if (!file) return send(res, 404, { error: 'The image file is missing' })
   const type = IMAGE_TYPES.includes(image.type) ? image.type : 'application/octet-stream'
   res.writeHead(200, { 'content-type': type, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'", 'cache-control': 'private, max-age=31536000, immutable' })
-  createReadStream(image.path).on('error', () => res.end()).pipe(res)
+  file.createReadStream().pipe(res)
 }
 
 const routes = [

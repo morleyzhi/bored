@@ -34,3 +34,10 @@ test('grandchildren do not count toward a subtask number', async () => {
   split(split(parent))
   assert.equal(split(parent), `${parent}.2`)
 })
+
+test('an image whose file is missing gets 404 without a long cache', async () => {
+  const { rows: [image] } = await db.query("insert into board_images (path, type, bytes) values ('/nonexistent/missing.png', 'image/png', 10) returning id")
+  const res = await fetch(`${BASE}/api/images/${image.id}`)
+  assert.equal(res.status, 404)
+  assert.doesNotMatch(res.headers.get('cache-control') ?? '', /immutable/)
+})
