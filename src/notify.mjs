@@ -13,11 +13,15 @@ const findOnPath = (name) =>
 
 const run = (file, args) => new Promise((done) => execFile(file, args, (error) => done(error?.message)))
 
+const notAFlag = (text) => text.replace(/^-/, '\u2022')
+export const terminalNotifierArgs = ({ title, body, itemId }) =>
+  ['-title', APP_NAME, '-subtitle', notAFlag(title), '-message', notAFlag(body), '-open', `${BOARD_URL}/#${encodeURIComponent(itemId)}`, '-group', `board-${itemId}`]
+
 export const macNotification = ({ title, body, itemId }) => {
   if (CONFIG.notifier !== 'mac') return
   const notifier = findOnPath('terminal-notifier')
   if (!notifier) return run('/usr/bin/osascript', ['-e', OSASCRIPT_BANNER, APP_NAME, title, body])
-  return run(notifier, ['-title', APP_NAME, '-subtitle', title, '-message', body, '-open', `${BOARD_URL}/#${encodeURIComponent(itemId)}`, '-group', `board-${itemId}`])
+  return run(notifier, terminalNotifierArgs({ title, body, itemId }))
 }
 
 const runReplyHook = ({ item, comment }) => {
