@@ -4,7 +4,7 @@ import { createReadStream } from 'node:fs'
 import { join } from 'node:path'
 import { alertAgents, deliverPending, relayToAgents, waitForDeliveryThenExit } from './alerts.mjs'
 import { CONFIG } from './config.mjs'
-import { COOKIE, ConflictError, decide, ForbiddenError, isEnabled, pairingFromCookie, redeemPairCode, requestsForItem } from './approvals.mjs'
+import { COOKIE, ConflictError, cookieValue, decide, ForbiddenError, isEnabled, pairingFromCookie, redeemPairCode, requestsForItem } from './approvals.mjs'
 import { listenForChanges, markRendered, openEventStream } from './events.mjs'
 import { LIMITS } from './limits.mjs'
 import { readImage, saveImageFile } from './images.mjs'
@@ -46,13 +46,20 @@ const checkOrigin = (req) => {
   if (!ALLOWED_ORIGINS.includes(req.headers.origin)) throw new ForbiddenError('Changes only come from the board page')
 }
 
-const approvalState = async (req) => ({ isEnabled: await isEnabled(), isPaired: Boolean(await pairingFromCookie(req.headers.cookie)) })
+const pairingCookie = (value) => `${COOKIE}=${value}; HttpOnly; SameSite=Strict; Path=/api/approvals; Max-Age=31536000`
+const EXPIRED_API_COOKIE = `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/api; Max-Age=0`
+
+const approvalState = async (req, res) => {
+  const isPaired = Boolean(await pairingFromCookie(req.headers.cookie))
+  if (isPaired) res.setHeader('set-cookie', [pairingCookie(cookieValue(req.headers.cookie)), EXPIRED_API_COOKIE])
+  return { isEnabled: await isEnabled(), isPaired }
+}
 
 const pairBrowser = async (req, res) => {
   checkOrigin(req)
   const { code } = await readJson(req)
   const { cookie } = await redeemPairCode({ code, userAgent: req.headers['user-agent'] })
-  res.setHeader('set-cookie', `${COOKIE}=${cookie}; HttpOnly; SameSite=Strict; Path=/api; Max-Age=31536000`)
+  res.setHeader('set-cookie', pairingCookie(cookie))
   send(res, 200, { isPaired: true })
 }
 
@@ -120,7 +127,7 @@ const handle = async (req, res) => {
     return res.end(await readFile(join(PUBLIC, file)))
   }
   if (req.method === 'GET' && path === '/api/events') return openEventStream(req, res)
-  if (req.method === 'GET' && path === '/api/approvals/state') return send(res, 200, await approvalState(req))
+  if (req.method === 'GET' && path === '/api/approvals/state') return send(res, 200, await approvalState(req, res))
   if (req.method === 'POST' && path === '/api/pair') return pairBrowser(req, res)
   const decisionMatch = path.match(/^\/api\/approvals\/(\d+)$/)
   if (req.method === 'POST' && decisionMatch) return send(res, 200, await decideRequest(req, Number(decisionMatch[1])))

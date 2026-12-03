@@ -201,3 +201,16 @@ test('pages forbid framing and scripts from other origins', async () => {
   assert.match(policy, /frame-ancestors 'none'/)
   assert.match(policy, /script-src 'self'/)
 })
+
+test('pairing sets the cookie only for approval routes', async () => {
+  const res = await post('/pair', { code: pairCode() })
+  assert.match(res.headers.get('set-cookie'), /Path=\/api\/approvals;/)
+})
+
+test('a paired browser moves its cookie from /api to approval routes', async () => {
+  const cookie = await pairCookie()
+  const res = await fetch(`${BASE}/api/approvals/state`, { headers: { cookie } })
+  const cookies = res.headers.getSetCookie()
+  assert.ok(cookies.some((line) => line.startsWith(`${cookie};`) && line.includes('Path=/api/approvals;')))
+  assert.ok(cookies.some((line) => /Path=\/api;/.test(line) && /Max-Age=0/.test(line)))
+})

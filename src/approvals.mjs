@@ -47,7 +47,7 @@ export const redeemPairCode = async ({ code, userAgent }) => {
   return { cookie: `${pairing.id}.${secret}`, pairingId: pairing.id }
 }
 
-const cookieValue = (header) => header?.split(';').map((part) => part.trim().split('=')).find(([name]) => name === COOKIE)?.[1]
+export const cookieValue = (header) => header?.split(';').map((part) => part.trim().split('=')).find(([name]) => name === COOKIE)?.[1]
 
 export const pairingFromCookie = async (header) => {
   const [id, secret] = (cookieValue(header) ?? '').split('.')
