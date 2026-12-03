@@ -231,7 +231,7 @@ const Thread = (comments, { after = () => '' } = {}) => `<div class="c-thread">$
 
 const imageSrc = (image) => (typeof image === 'number' ? `/api/images/${image}` : image)
 const Images = (images = []) => (images.length ? `<div class="c-images">${images.map((image) =>
-  `<a class="c-thumb" href="${esc(imageSrc(image))}" target="_blank" rel="noopener noreferrer"><img src="${esc(imageSrc(image))}" alt="Attached image" loading="lazy"></a>`).join('')}</div>` : '')
+  `<a class="c-thumb" href="${esc(imageSrc(image))}" target="_blank" rel="noopener noreferrer" aria-label="Open image"><img src="${esc(imageSrc(image))}" alt="" width="112" height="112" loading="lazy" decoding="async"></a>`).join('')}</div>` : '')
 
 const AttachmentChip = ({ localUrl, status }, index) => `<span class="c-attachment ${status === 'uploading' ? 'c-attachment--uploading' : ''}">
   <img src="${esc(localUrl)}" alt="Attached image">${IconButton({ icon: CLOSE_ICON, label: 'Remove image', 'data-remove-image': index })}</span>`

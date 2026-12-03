@@ -425,6 +425,7 @@ document.addEventListener('input', (event) => {
 document.addEventListener('dragover', (event) => event.preventDefault())
 document.addEventListener('drop', (event) => event.preventDefault())
 window.addEventListener('hashchange', route)
+document.addEventListener('error', (event) => event.target.closest?.('.c-thumb')?.classList.add('c-thumb--broken'), true)
 document.addEventListener('scroll', (event) => updateJumpPills(event.target.closest?.('.c-panel__body')), true)
 window.addEventListener('focus', refresh)
 setInterval(refresh, 30000)

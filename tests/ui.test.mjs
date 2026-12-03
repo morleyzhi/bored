@@ -257,3 +257,26 @@ test('Jump to latest shows away from the bottom and scrolls there', async () => 
   assert.ok(await page.isHidden('[data-jump="bottom"]'))
   await page.close()
 })
+
+const missingThumbs = async () => {
+  const taskId = await newTask('Thumbnail test')
+  run('board-reply', [taskId, 'Missing `/var/shots/none-a.png` and `/var/shots/none-b.png`', '--as', 'test-agent'])
+  const page = await browser.newPage()
+  await page.goto(`${BASE}/#${taskId}`, { waitUntil: 'networkidle' })
+  await page.waitForSelector('.c-thumb')
+  await page.waitForTimeout(300)
+  const thumbs = await page.$$eval('.c-thumb', (links) => links.map((link) => {
+    const box = link.getBoundingClientRect()
+    return { width: box.width, height: box.height, isBroken: link.classList.contains('c-thumb--broken'), isImageShown: getComputedStyle(link.querySelector('img')).visibility !== 'hidden' }
+  }))
+  await page.close()
+  return thumbs
+}
+
+test('message thumbnails keep a fixed 112 px square even when the image does not load', async () => {
+  assert.deepEqual((await missingThumbs()).map(({ width, height }) => [width, height]), [[112, 112], [112, 112]])
+})
+
+test('a thumbnail whose image fails shows a placeholder instead of a broken icon', async () => {
+  assert.deepEqual((await missingThumbs()).map(({ isBroken, isImageShown }) => [isBroken, isImageShown]), [[true, false], [true, false]])
+})
