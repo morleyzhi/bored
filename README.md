@@ -60,13 +60,13 @@ BORED_RELAY_COMMAND='tmux send-keys -t agents "$(cat)" Enter'
 Agents use the scripts in `bin/`, which read the same settings as the server.
 
 ```sh
-bin/board-set <task-id> --as <agent> --state work --area <area> --p <1-5> --impact <0-10> --title "<title>" --why "<why>"
+bin/board-set <task-id> --as <agent> --state work --area <area> --p <critical|high|medium|low> --impact <high|medium|low> --title "<title>" --why "<why>"
 bin/board-reply <task-id> "<text>" --as <agent>
 bin/board-reply --ask [--action "<question>"] <task-id> "<text>" --as <agent>
 bin/board-split <task-id> "<subtask>" ["<subtask>" ...] --as <agent>
 ```
 
-- `board-set` claims a task and writes its card. `--state work` also sets the holder to the agent. It takes `--title`, `--why`, `--action`, `--state` (`you`, `work`, `backlog` or `done`), `--holder`, `--area`, `--p`, `--impact`, `--outcome`, `--waiting-on` and `--cmd`; an empty value clears a field. A task can't be marked done without an impact score.
+- `board-set` claims a task and writes its card. `--state work` also sets the holder to the agent. It takes `--title`, `--why`, `--action`, `--state` (`you`, `work`, `backlog` or `done`), `--holder`, `--area`, `--p` (`critical`, `high`, `medium` or `low`), `--impact` (`high`, `medium` or `low`), `--outcome`, `--waiting-on` and `--cmd`; an empty value clears a field. Names are read in any case, and the old numbers still work: priority 0-1 is critical, 2 high, 3 medium, 4-9 low; impact 7-10 is high, 4-6 medium, 0-3 low. Critical tasks sort first. A task can't be marked done without an impact.
 - `board-reply` posts to the task's thread. With `--ask`, it also moves the task to Needs you and puts `--action` on the card, or the reply's last question if there is no `--action`.
 - `board-split` adds subtasks, numbered after the parent (`M3.1`, `M3.2`).
 

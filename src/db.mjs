@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import pg from 'pg'
 import { InputError } from './errors.mjs'
 import { checkLength } from './limits.mjs'
+import { toImpact, toPriority } from './levels.mjs'
 import { CONFIG, ROOT } from './config.mjs'
 
 export { InputError }
@@ -91,13 +92,6 @@ const nextId = async (run, parentId) => {
   return `M${row.n}`
 }
 
-const numberOrNull = (value, { min, max, name }) => {
-  if (value === undefined || value === null || value === '') return null
-  const number = Number(value)
-  if (!Number.isFinite(number) || number < min || number > max) throw new InputError(`${name} must be a number from ${min} to ${max}`)
-  return number
-}
-
 const firstLine = (text) => text.trim().split('\n')[0].trim()
 
 export const createItem = async ({ title, why, ask, parentId, author }) => {
@@ -123,8 +117,8 @@ export const updateItem = async (id, changes) => {
   const before = (await getItem(id))?.item
   if (!before) throw new InputError(`No task ${id}`)
   const after = { ...before }
-  if ('priority' in changes) after.priority = numberOrNull(changes.priority, { min: 1, max: 9, name: 'Priority' })
-  if ('impact' in changes) after.impact = numberOrNull(changes.impact, { min: 0, max: 10, name: 'Impact' })
+  if ('priority' in changes) after.priority = toPriority(changes.priority)
+  if ('impact' in changes) after.impact = toImpact(changes.impact)
   if ('title' in changes) {
     if (!changes.title?.trim()) throw new InputError('A task needs a title')
     after.title = changes.title.trim()
@@ -133,7 +127,7 @@ export const updateItem = async (id, changes) => {
     if (!STATES.includes(changes.state)) throw new InputError(`State must be one of ${STATES.join(', ')}`)
     after.state = changes.state
   }
-  if (after.state === 'done' && after.impact === null) throw new InputError('Set an impact score (0-10) before marking it done')
+  if (after.state === 'done' && after.impact === null) throw new InputError('Set an impact (High, Medium or Low) before marking it done')
   const isNewlyDone = after.state === 'done' && before.state !== 'done'
   await query(
     `update board_items set priority = $2, impact = $3, state = $4, title = $6,
@@ -156,8 +150,8 @@ const AGENT_FIELDS = {
   },
   holder: (value) => value.trim() || null,
   area: (value) => value.trim() || null,
-  priority: (value) => numberOrNull(value, { min: 1, max: 9, name: 'Priority' }),
-  impact: (value) => numberOrNull(value, { min: 0, max: 10, name: 'Impact' }),
+  priority: toPriority,
+  impact: toImpact,
   outcome: (value) => value.trim() || null,
   waiting_on: (value) => value.trim() || null,
   cmd: (value) => value.trim() || null,
@@ -168,7 +162,7 @@ export const setItemFields = async ({ itemId, fields }) => {
   if (!item) throw new InputError(`No task ${itemId}`)
   const values = Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, AGENT_FIELDS[name](value)]))
   const impact = 'impact' in values ? values.impact : item.impact
-  if (values.state === 'done' && impact === null) throw new InputError('Set --impact (0-10) before marking it done')
+  if (values.state === 'done' && impact === null) throw new InputError('Set --impact (high, medium or low) before marking it done')
   const names = Object.keys(values)
   await query(
     `update board_items set ${names.map((name, index) => `${name} = $${index + 3}`).join(', ')},

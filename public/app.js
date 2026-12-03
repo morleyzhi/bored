@@ -10,7 +10,8 @@ const api = async (path, { method = 'GET', body } = {}) => {
   return data
 }
 const itemPath = (id, suffix = '') => `/items/${encodeURIComponent(id)}${suffix}`
-const byImpact = (a, b) => (b.impact ?? -1) - (a.impact ?? -1) || (b.done_at ?? '').localeCompare(a.done_at ?? '')
+const IMPACT_RANK = { high: 3, medium: 2, low: 1 }
+const byImpact = (a, b) => (IMPACT_RANK[b.impact] ?? 0) - (IMPACT_RANK[a.impact] ?? 0) || (b.done_at ?? '').localeCompare(a.done_at ?? '')
 
 const RECENT_MS = 5 * 60 * 1000
 const RECENT_COUNT = 3

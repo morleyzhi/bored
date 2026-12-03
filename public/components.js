@@ -102,14 +102,16 @@ const itemFlags = (item) => Flags([
   item.state !== 'done' && Date.now() - new Date(item.updated) > STALE_MS && 'No update in 2+ days',
 ].filter(Boolean))
 
-const numberOptions = (from, to) => [['', '-'], ...Array.from({ length: to - from + 1 }, (_, i) => [from + i, from + i])]
+const PRIORITY_LEVELS = [['critical', 'Critical'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']]
+const IMPACT_LEVELS = [['high', 'High'], ['medium', 'Medium'], ['low', 'Low']]
+const levelLabel = (levels, value) => levels.find(([level]) => level === value)?.[1] ?? ''
 
 const PriorityImpactControl = (item) => `<span class="c-controls">
-  ${Select({ label: 'Priority', options: numberOptions(1, 5), current: item.priority, 'data-edit': 'priority', 'data-id': item.id })}
-  ${Select({ label: 'Impact', options: numberOptions(0, 10), current: item.impact, 'data-edit': 'impact', 'data-id': item.id })}
+  ${Select({ label: 'Priority', options: [['', '-'], ...PRIORITY_LEVELS], current: item.priority, 'data-edit': 'priority', 'data-id': item.id })}
+  ${Select({ label: 'Impact', options: [['', '-'], ...IMPACT_LEVELS], current: item.impact, 'data-edit': 'impact', 'data-id': item.id })}
 </span>`
 
-const PriorityImpactText = (item) => [item.priority !== null && `P${item.priority}`, item.impact !== null && `Impact ${item.impact}`]
+const PriorityImpactText = (item) => [item.priority && `${levelLabel(PRIORITY_LEVELS, item.priority)} priority`, item.impact && `${levelLabel(IMPACT_LEVELS, item.impact)} impact`]
   .filter(Boolean).join(' · ')
 
 const TaskLead = (item) => `<span>${[TaskId(item), esc(item.area), item.holder && esc(item.holder), item.parent_id && `part of <a href="#${esc(item.parent_id)}">${esc(item.parent_id)}</a>`].filter(Boolean).join(' · ')}</span>`
@@ -130,7 +132,7 @@ const TaskCard = (item, { isRecent = false, isSelected = false } = {}) => `<arti
 </article>`
 
 const DoneRow = (item) => `<li class="c-row" data-open="${esc(item.id)}">
-  <span class="c-score">${item.impact ?? ''}</span>
+  <span class="c-score">${levelLabel(IMPACT_LEVELS, item.impact)}</span>
   <div><p class="c-title">${esc(item.title)}</p>${item.outcome ? `<p class="c-text c-text--quiet">${esc(item.outcome)}</p>` : ''}</div>
 </li>`
 

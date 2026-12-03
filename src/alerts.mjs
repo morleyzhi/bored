@@ -70,10 +70,10 @@ export const deliverPending = () => {
 setInterval(deliverPending, RETRY_MS).unref()
 
 const describe = (item) =>
-  `${item.title}\n${item.id} is ${item.state}, P${item.priority ?? '-'}, impact ${item.impact ?? '-'}, holder ${item.holder ?? 'none (unclaimed)'}`
+  `${item.title}\n${item.id} is ${item.state}, priority ${item.priority ?? '-'}, impact ${item.impact ?? '-'}, holder ${item.holder ?? 'none (unclaimed)'}`
 
 const claimHint = (item) =>
-  `This board item is the task itself, and the card shows the ask's first line until you title it. Claim it and write its card in one command: \`${join(BIN, 'board-set')} ${item.id} --as <agent> --state work --area <area> --p <1-5> --impact <0-10> --title "<what the task is, at most ${LIMITS.title} characters>" --why "<what and why, from the ask>"\`. Track it under ${item.id}; do not create a separate item. The ask stays as written.`
+  `This board item is the task itself, and the card shows the ask's first line until you title it. Claim it and write its card in one command: \`${join(BIN, 'board-set')} ${item.id} --as <agent> --state work --area <area> --p <critical|high|medium|low> --impact <high|medium|low> --title "<what the task is, at most ${LIMITS.title} characters>" --why "<what and why, from the ask>"\`. Track it under ${item.id}; do not create a separate item. The ask stays as written.`
 
 export const alertAgents = async ({ item, what, author = CONFIG.owner, isNewTask = false }) => {
   const lines = [`[Board ${item.id} from ${author}] ${what}`, describe(item)]
