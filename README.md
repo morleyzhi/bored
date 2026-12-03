@@ -38,6 +38,7 @@ Settings come from environment variables, or from a `.env` file in the repo (cop
 | `BORED_NOTIFIER` | `off` | `mac` shows a desktop notification for each agent reply, through `terminal-notifier`; clicking one opens the task. Without `terminal-notifier` it shows none, because an `osascript` banner opens Script Editor when clicked. The board page also notifies while it is open. |
 | `BORED_PR_URL` | empty | Turns PR numbers like `#1234` into links: the number is appended to this URL, e.g. `https://github.com/you/repo/pull/`. Empty leaves them as text. |
 | `BORED_UPLOADS` | `uploads/` | Where pasted images are saved. |
+| `BORED_LOCAL_IMAGE_DIRS` | empty | Folders, separated by `:`, whose images get thumbnails when a message cites their absolute path (`/path/shot.png` or `~/path/shot.png`). Only png, jpg, gif and webp files under these folders are served, after resolving symlinks; paths with `..` are refused. Image URLs in messages get thumbnails without it. |
 | `BORED_TIMEZONE` | the machine's | The day boundary for Today and This week. |
 | `BORED_ALERTS` | empty | `log` only logs alerts and notifications, for a second copy you test with. |
 

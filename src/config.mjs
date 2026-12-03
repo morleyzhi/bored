@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 export const ROOT = join(import.meta.dirname, '..')
@@ -20,4 +21,5 @@ export const CONFIG = {
   isQuiet: env.BORED_ALERTS === 'log',
   isLogOnly: env.BORED_ALERTS === 'log' || !env.BORED_RELAY_COMMAND,
   path: env.PATH ?? '',
+  localImageDirs: (env.BORED_LOCAL_IMAGE_DIRS ?? '').split(':').filter(Boolean).map((dir) => dir.replace(/^~(?=\/)/, homedir())),
 }

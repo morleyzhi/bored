@@ -206,6 +206,13 @@ const GROUP_MS = 10 * 60 * 1000
 const Avatar = (author) => `<span class="c-avatar c-avatar--${author === SETTINGS.owner ? 'person' : 'agent'}" aria-hidden="true">${esc(author.charAt(0).toUpperCase())}</span>`
 const messageStatus = (comment) => (comment.status ? `<span class="c-message__status c-message__status--${comment.status}">${STATUS_TEXT[comment.status]}${comment.status === 'failed' ? ` ${Button({ label: 'Retry', 'data-retry': comment.localId })}` : ''}</span>` : '')
 
+const unique = (values) => [...new Set(values)]
+const IMAGE_EXTENSION = '\\.(?:png|jpe?g|gif|webp)'
+const IMAGE_URL = new RegExp(`https?://[^\\s<>"'\`)\\]]+?${IMAGE_EXTENSION}(?:\\?[^\\s<>"'\`)\\]]*)?(?![\\w.])`, 'gi')
+const LOCAL_IMAGE_PATH = new RegExp(`(?<![^\\s(\`'"])~?/[^\\s<>"'\`)\\]]+?${IMAGE_EXTENSION}(?![\\w.])`, 'gi')
+const localImageSrc = (path) => `/api/local-image?path=${encodeURIComponent(path)}`
+const linkedImages = (text) => unique([...text.matchAll(LOCAL_IMAGE_PATH)].map(([path]) => localImageSrc(path)).concat([...text.matchAll(IMAGE_URL)].map(([url]) => url)))
+
 const MessageBody = (comment) => {
   const body = `<div class="c-message__body">${Markdown(comment.body)}</div>`
   return comment.author === SETTINGS.owner ? ShowMore(body, `comment:${comment.id ?? comment.localId}`) : body
@@ -215,7 +222,7 @@ const Comment = (comment, { isContinued = false } = {}) => `<div class="c-messag
   <div class="c-message__gutter">${isContinued ? '' : Avatar(comment.author)}</div>
   <div class="c-message__main">
     ${isContinued ? '' : `<div class="c-message__header"><span class="c-message__author">${esc(comment.author)}</span>${comment.status ? '' : Time(comment.created)}</div>`}
-    ${comment.body ? MessageBody(comment) : ''}${Images(comment.images)}${messageStatus(comment)}
+    ${comment.body ? MessageBody(comment) : ''}${Images(comment.images)}${Images(linkedImages(comment.body ?? ''))}${messageStatus(comment)}
   </div></div>`
 
 const isSameGroup = (previous, comment) => previous && previous.author === comment.author && !previous.status && new Date(comment.created) - new Date(previous.created) < GROUP_MS

@@ -1,12 +1,13 @@
 import { createServer } from 'node:http'
 import { open, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
 import { alertAgents, deliverPending, relayToAgents } from './alerts.mjs'
 import { CONFIG } from './config.mjs'
 import { COOKIE, ConflictError, cookieValue, decide, ForbiddenError, isEnabled, pairingFromCookie, redeemPairCode, requestsForItem } from './approvals.mjs'
 import { listenForChanges, markRendered, openEventStream } from './events.mjs'
 import { LIMITS } from './limits.mjs'
 import { IMAGE_TYPES, readImage, saveImageFile } from './images.mjs'
+import { LOCAL_IMAGE_TYPES, MissingImageError, resolveLocalImage } from './localImages.mjs'
 import { addComment, addImage, attachImages, createItem, getImage, getItem, InputError, listItems, migrate, updateItem } from './db.mjs'
 
 const PORT = CONFIG.port
@@ -18,7 +19,7 @@ FILES['/'] = 'index.html'
 FILES['/components'] = 'components.html'
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css' }
 const PAGE_HEADERS = {
-  'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: https: http:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   'x-frame-options': 'DENY',
   'x-content-type-options': 'nosniff',
 }
@@ -94,6 +95,15 @@ const sendImage = async (res, id) => {
   file.createReadStream().pipe(res)
 }
 
+const sendLocalImage = async (res, requested) => {
+  const real = await resolveLocalImage(requested).catch((error) => (error instanceof MissingImageError ? null : Promise.reject(error)))
+  if (!real) return send(res, 404, { error: 'No such image' })
+  const file = await open(real).catch(() => null)
+  if (!file) return send(res, 404, { error: 'No such image' })
+  res.writeHead(200, { 'content-type': LOCAL_IMAGE_TYPES[extname(real).toLowerCase()], 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'", 'cache-control': 'private, max-age=60' })
+  file.createReadStream().pipe(res)
+}
+
 const routes = [
   ['GET', /^\/api\/limits$/, () => ({ ...LIMITS, owner: CONFIG.owner, prUrl: CONFIG.prUrl })],
   ['POST', /^\/api\/rendered$/, (body) => markRendered(body.commentId)],
@@ -130,7 +140,8 @@ const routes = [
 const handle = async (req, res) => {
   checkHost(req)
   if (!READ_METHODS.includes(req.method)) checkOrigin(req)
-  const path = new URL(req.url, `http://${HOST}`).pathname
+  const url = new URL(req.url, `http://${HOST}`)
+  const path = url.pathname
   if (req.method === 'GET' && FILES[path]) {
     const file = FILES[path]
     res.writeHead(200, { ...PAGE_HEADERS, 'content-type': TYPES[file.split('.').pop()] })
@@ -141,6 +152,7 @@ const handle = async (req, res) => {
   if (req.method === 'POST' && path === '/api/pair') return pairBrowser(req, res)
   const decisionMatch = path.match(/^\/api\/approvals\/(\d{1,9})$/)
   if (req.method === 'POST' && decisionMatch) return send(res, 200, await decideRequest(req, Number(decisionMatch[1])))
+  if (req.method === 'GET' && path === '/api/local-image') return sendLocalImage(res, url.searchParams.get('path'))
   const imageMatch = path.match(/^\/api\/images\/(\d{1,9})$/)
   if (req.method === 'GET' && imageMatch) return sendImage(res, imageMatch[1])
   if (req.method === 'POST' && path === '/api/images') {

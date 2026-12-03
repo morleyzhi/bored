@@ -65,3 +65,24 @@ test('an agent reply renders in full, with no Show more', () => {
 test('a long message from the owner keeps Show more', () => {
   assert.match(context.exported.Comment({ id: 2, author: 'owner', body: LONG_BODY, created: new Date().toISOString() }), /c-more/)
 })
+
+const commentHtml = (body) => context.exported.Comment({ id: 3, author: 'test-agent', body, created: new Date().toISOString() })
+
+test('image links in a message get thumbnails below it that open the full image', () => {
+  const html = commentHtml('Before: /var/shots/s/before.png and after: `~/shots/x/after.jpg`, live: https://example.com/a/shot.webp?v=2')
+  const thumbs = [...html.matchAll(/<a class="c-thumb" href="([^"]+)" target="_blank"[^>]*><img src="([^"]+)"[^>]*loading="lazy"/g)].map((match) => [match[1], match[2]])
+  assert.deepEqual(thumbs, [
+    ['/api/local-image?path=%2Fvar%2Fshots%2Fs%2Fbefore.png', '/api/local-image?path=%2Fvar%2Fshots%2Fs%2Fbefore.png'],
+    ['/api/local-image?path=~%2Fshots%2Fx%2Fafter.jpg', '/api/local-image?path=~%2Fshots%2Fx%2Fafter.jpg'],
+    ['https://example.com/a/shot.webp?v=2', 'https://example.com/a/shot.webp?v=2'],
+  ])
+  assert.match(html, /Before: \/var\/shots\/s\/before.png/)
+})
+
+test('a message with no image links has no thumbnails', () => {
+  assert.doesNotMatch(commentHtml('See https://example.com/page and /var/x/notes.txt'), /c-thumb/)
+})
+
+test('an image linked twice gets one thumbnail', () => {
+  assert.equal((commentHtml('/var/shots/a.png again /var/shots/a.png').match(/c-thumb/g) ?? []).length, 1)
+})

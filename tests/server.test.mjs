@@ -97,3 +97,7 @@ test('migrations skip files that are not .sql', () => {
     rmSync(stray)
   }
 })
+
+test('the local image route refuses a file outside the allowed folders', async () => {
+  assert.equal((await send({ path: `/api/local-image?path=${encodeURIComponent('/etc/passwd')}` })).status, 403)
+})
