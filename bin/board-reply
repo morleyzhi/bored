@@ -1,0 +1,48 @@
+#!/usr/bin/env node
+import { addComment, askOwner, InputError, pool } from '../src/db.mjs'
+import { CONFIG } from '../src/config.mjs'
+import { checkLength, lastQuestion } from '../src/limits.mjs'
+import { checkRequest, createRequest } from '../src/approvals.mjs'
+
+const USAGE = `usage: board-reply [--ask [--action "<question>"]] [--approve <action> --target <target>] <task-id> "<text>" [--as <agent>]
+  --ask      also moves the task to Needs you
+  --action   the one short question shown on the card; defaults to the reply's last question
+  --approve  asks the owner to approve one action from src/approvals.json on one target, and moves the task to Needs you`
+const args = process.argv.slice(2)
+const takeOption = (name) => {
+  const index = args.indexOf(name)
+  return index === -1 ? undefined : args.splice(index, 2)[1]
+}
+const author = takeOption('--as') ?? CONFIG.defaultAgent
+const actionOption = takeOption('--action')
+const approveAction = takeOption('--approve')
+const approveTarget = takeOption('--target')
+const askIndex = args.indexOf('--ask')
+const isAsk = askIndex !== -1
+if (isAsk) args.splice(askIndex, 1)
+const isApproval = approveAction !== undefined || approveTarget !== undefined
+if (args.length !== 2 || !author || (actionOption !== undefined && !isAsk) || (isApproval && (!approveAction || !approveTarget))) {
+  console.error(USAGE)
+  process.exit(2)
+}
+const [itemId, text] = args
+try {
+  if (author === CONFIG.owner) throw new InputError(`Agents reply as themselves: --as ${CONFIG.owner} is not allowed.`)
+  if (isApproval) checkRequest({ action: approveAction, target: approveTarget })
+  const approvalCard = isApproval ? checkLength('action', `Approve ${approveAction} ${approveTarget}?`) : null
+  const action = isAsk ? checkLength('action', actionOption ?? lastQuestion(text) ?? '') : null
+  if (isAsk && !action) throw new InputError('--ask needs a question for the card: pass --action "<question>" or end the reply with one.')
+  const comment = await addComment({ itemId, author, body: text })
+  if (isAsk) await askOwner({ itemId, action })
+  if (isApproval) {
+    const request = await createRequest({ itemId, commentId: comment.id, action: approveAction, target: approveTarget, createdBy: author })
+    await askOwner({ itemId, action: approvalCard })
+    console.log(`approval request ${request.id}: ${approveAction} ${approveTarget}`)
+  }
+  console.log(`comment ${comment.id} on ${itemId} as ${author}${isAsk ? `, moved to Needs you: ${action}` : ''}`)
+} catch (error) {
+  console.error(error.message)
+  process.exitCode = 1
+} finally {
+  await pool.end()
+}

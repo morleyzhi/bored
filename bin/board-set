@@ -1,0 +1,33 @@
+#!/usr/bin/env node
+import { InputError, pool, setItemFields } from '../src/db.mjs'
+import { CONFIG } from '../src/config.mjs'
+
+const OPTIONS = { '--title': 'title', '--why': 'why', '--action': 'action', '--state': 'state', '--holder': 'holder', '--area': 'area',
+  '--p': 'priority', '--impact': 'impact', '--outcome': 'outcome', '--waiting-on': 'waiting_on', '--cmd': 'cmd' }
+const USAGE = `usage: board-set <task-id> [--as <agent>] [${Object.keys(OPTIONS).map((name) => `${name} <value>`).join('] [')}]
+  --state work also sets the holder to the agent; --state is one of you, work, backlog, done; an empty value clears a field`
+const [itemId, ...rest] = process.argv.slice(2)
+const fields = {}
+let author = CONFIG.defaultAgent
+let isValid = Boolean(itemId) && !itemId.startsWith('--') && rest.length % 2 === 0
+for (let index = 0; isValid && index < rest.length; index += 2) {
+  const [name, value] = [rest[index], rest[index + 1]]
+  if (name === '--as') author = value
+  else if (OPTIONS[name]) fields[OPTIONS[name]] = value
+  else isValid = false
+}
+if (!isValid || !Object.keys(fields).length) {
+  console.error(USAGE)
+  process.exit(2)
+}
+try {
+  if (author === CONFIG.owner) throw new InputError(`Agents write as themselves: --as ${CONFIG.owner} is not allowed.`)
+  if (fields.state === 'work' && !('holder' in fields)) fields.holder = author
+  const item = await setItemFields({ itemId, fields })
+  console.log(`${item.id} ${item.state}, holder ${item.holder ?? 'none'}: ${item.title}`)
+} catch (error) {
+  console.error(error.message)
+  process.exitCode = 1
+} finally {
+  await pool.end()
+}

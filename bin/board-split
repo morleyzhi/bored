@@ -1,0 +1,23 @@
+#!/usr/bin/env node
+import { createItem, pool } from '../src/db.mjs'
+import { CONFIG } from '../src/config.mjs'
+
+const args = process.argv.slice(2)
+const asIndex = args.indexOf('--as')
+const author = asIndex === -1 ? CONFIG.defaultAgent : args.splice(asIndex, 2)[1]
+const [parentId, ...titles] = args
+if (!parentId || !titles.length || !author) {
+  console.error('usage: board-split <task-id> "<subtask title>" ["<subtask title>" ...] [--as <agent>]')
+  process.exit(2)
+}
+try {
+  for (const title of titles) {
+    const child = await createItem({ title, parentId, author })
+    console.log(`${child.id} ${child.title}`)
+  }
+} catch (error) {
+  console.error(error.message)
+  process.exitCode = 1
+} finally {
+  await pool.end()
+}

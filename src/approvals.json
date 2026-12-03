@@ -1,0 +1,6 @@
+{
+  "post_review": { "about": "post a drafted review on a PR at its head SHA", "target": "^[\\w.-]+(/[\\w.-]+)?#\\d+@[0-9a-f]{7,40}$", "example": "app#123@abc1234" },
+  "mark_ready": { "about": "mark a draft PR ready for review at its head SHA", "target": "^[\\w.-]+(/[\\w.-]+)?#\\d+@[0-9a-f]{7,40}$", "example": "app#123@abc1234" },
+  "request_reviewer": { "about": "request one reviewer on a PR", "target": "^[\\w.-]+(/[\\w.-]+)?#\\d+:[\\w-]+$", "example": "app#123:octocat" },
+  "board_state": { "about": "set a board task's state", "target": "^[A-Z]+\\d+(\\.\\d+)*:(you|work|backlog|done)$", "example": "T12:done" }
+}

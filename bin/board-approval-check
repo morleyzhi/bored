@@ -1,0 +1,27 @@
+#!/usr/bin/env node
+import { useApproval } from '../src/approvals.mjs'
+import { pool } from '../src/db.mjs'
+
+const id = process.argv[2]
+try {
+  if (!/^\d+$/.test(id ?? '')) {
+    console.error('usage: board-approval-check <approval-id>')
+    process.exitCode = 2
+  } else {
+    const approval = await useApproval(id)
+    if (!approval) {
+      console.error(`no approval ${id}`)
+      process.exitCode = 1
+    } else {
+      const state = approval.isUsable ? 'unused, now marked used' : approval.used_at ? `used ${approval.used_at.toISOString()}` : approval.revoked_at ? 'pairing revoked' : 'declined'
+      console.log([`approval ${approval.id}: ${approval.decision}`, `action ${approval.action}`, `target ${approval.target}`, `task ${approval.item_id}, requested by ${approval.created_by}`,
+        `time ${approval.created.toISOString()}`, `pairing ${approval.pairing_id}`, `state ${state}`].join('\n'))
+      if (!approval.isUsable) {
+        console.error('Do not act on this approval.')
+        process.exitCode = 1
+      }
+    }
+  }
+} finally {
+  await pool.end()
+}

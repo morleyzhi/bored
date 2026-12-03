@@ -1,0 +1,156 @@
+const esc = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+const SETTINGS = { owner: 'owner', prUrl: '' }
+const LINK_PATTERN = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"']*[^\s<>"'.,;:!?)\]])|(?<![\w&/#])#(\d{4,})\b/g
+const Link = (href, text) => `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`
+const linkify = (text) => {
+  const source = String(text ?? '')
+  let html = ''
+  let last = 0
+  for (const match of source.matchAll(LINK_PATTERN)) {
+    const [whole, label, labelUrl, bareUrl, pull] = match
+    html += esc(source.slice(last, match.index))
+    if (label) html += Link(labelUrl, label)
+    else if (bareUrl) html += Link(bareUrl, bareUrl)
+    else if (SETTINGS.prUrl) html += Link(`${SETTINGS.prUrl}${pull}`, `#${pull}`)
+    else html += esc(whole)
+    last = match.index + whole.length
+  }
+  return html + esc(source.slice(last))
+}
+const attrs = (map = {}) => Object.entries(map).filter(([, value]) => value !== undefined && value !== false)
+  .map(([key, value]) => (value === true ? key : `${key}="${esc(value)}"`)).join(' ')
+const STALE_MS = 2 * 24 * 60 * 60 * 1000
+const STATE_LABELS = { you: 'Needs you', work: 'In progress', backlog: 'Backlog', done: 'Done' }
+
+const Button = ({ label, variant = 'plain', ...rest }) => `<button class="c-button c-button--${variant}" ${attrs(rest)}>${esc(label)}</button>`
+
+const Input = ({ label, multiline = false, ...rest }) => {
+  const control = multiline ? `<textarea class="c-input c-textarea" rows="1" ${attrs(rest)}></textarea>` : `<input class="c-input" ${attrs(rest)}>`
+  return label ? `<label class="c-field"><span>${esc(label)}</span>${control}</label>` : control
+}
+
+const Select = ({ label, options, current, ...rest }) => {
+  const list = options.map(([value, text]) => `<option value="${esc(value)}" ${String(current ?? '') === String(value) ? 'selected' : ''}>${esc(text)}</option>`)
+  return `<label class="c-field c-field--inline"><span>${esc(label)}</span><select class="c-input" ${attrs(rest)}>${list.join('')}</select></label>`
+}
+
+const FilterBar = ({ name, options, current }) =>
+  `<div class="c-filterbar">${options.map(([value, label]) =>
+    Button({ label, variant: value === current ? 'selected' : 'plain', [`data-${name}`]: value })).join('')}</div>`
+
+
+const StateFlag = ({ state }) => Flags([STATE_LABELS[state]])
+
+const SINCE_KEY = 'board:since'
+if (!localStorage.getItem(SINCE_KEY)) localStorage.setItem(SINCE_KEY, new Date().toISOString())
+const seenAt = (id) => [localStorage.getItem(`board:seen:${id}`) ?? '', localStorage.getItem(SINCE_KEY)].sort().pop()
+const markSeen = (id) => localStorage.setItem(`board:seen:${id}`, new Date().toISOString())
+const isUnread = (item) => (item.agent_reply_times ?? []).some((time) => new Date(time).toISOString() > seenAt(item.id))
+const UnreadDot = (item) => (isUnread(item) ? '<span class="c-dot" title="New agent reply"></span>' : '')
+
+const Flags = (texts) => (texts.length ? `<span class="c-flag">${texts.map(esc).join(' · ')}</span>` : '')
+
+const itemFlags = (item) => Flags([
+  item.last_author === SETTINGS.owner && 'Awaiting agent reply',
+  item.state === 'work' && !item.holder && 'Unclaimed',
+  item.state !== 'done' && Date.now() - new Date(item.updated) > STALE_MS && 'No update in 2+ days',
+].filter(Boolean))
+
+const numberOptions = (from, to) => [['', '-'], ...Array.from({ length: to - from + 1 }, (_, i) => [from + i, from + i])]
+
+const PriorityImpactControl = (item) => `<span class="c-controls">
+  ${Select({ label: 'Priority', options: numberOptions(1, 5), current: item.priority, 'data-edit': 'priority', 'data-id': item.id })}
+  ${Select({ label: 'Impact', options: numberOptions(0, 10), current: item.impact, 'data-edit': 'impact', 'data-id': item.id })}
+</span>`
+
+const PriorityImpactText = (item) => [item.priority !== null && `P${item.priority}`, item.impact !== null && `Impact ${item.impact}`]
+  .filter(Boolean).join(' · ')
+
+const TaskLead = (item) => `<span>${[TaskId(item), esc(item.area), item.holder && esc(item.holder), item.parent_id && `part of <a href="#${esc(item.parent_id)}">${esc(item.parent_id)}</a>`].filter(Boolean).join(' · ')}</span>`
+
+const TaskId = ({ id }) => `<span class="c-id">${esc(id)}</span>`
+
+const Meta = (parts) => `<div class="c-meta">${parts.filter(Boolean).join('')}</div>`
+
+const TaskCard = (item, { isRecent = false, isSelected = false } = {}) => `<article class="c-card ${item.state === 'you' ? 'c-card--attention' : ''} ${item.state === 'backlog' ? 'c-card--backlog' : ''} ${isRecent ? 'c-card--recent' : ''} ${isSelected ? 'c-card--selected' : ''}" data-open="${esc(item.id)}">
+  ${HeaderRow({ lead: UnreadDot(item) + TaskLead(item), trail: PriorityImpactText(item) })}
+  <p class="c-title c-clamp">${esc(item.title)}</p>
+  ${item.why ? `<p class="c-text c-clamp">${esc(item.why)}</p>` : ''}
+  ${item.state === 'you' && item.action ? `<p class="c-text c-action">${esc(item.action)}</p>` : ''}
+  ${item.state === 'you' && item.cmd ? `<p class="c-command">${esc(item.cmd)}</p>` : ''}
+  ${itemFlags(item) || item.waiting_on ? Meta([item.waiting_on && `<span>waiting on ${esc(item.waiting_on)}</span>`, itemFlags(item)]) : ''}
+</article>`
+
+const DoneRow = (item) => `<li class="c-row" data-open="${esc(item.id)}">
+  <span class="c-score">${item.impact ?? ''}</span>
+  <div><p class="c-title">${esc(item.title)}</p>${item.outcome ? `<p class="c-text c-text--quiet">${esc(item.outcome)}</p>` : ''}</div>
+</li>`
+
+const GroupHeader = ({ label, trail = '', isToggle = false, isOpen = false }) => `<div class="c-grouphead ${isToggle ? 'c-grouphead--toggle' : ''}" ${attrs(isToggle ? { 'data-toggle-done': true, role: 'button', tabindex: 0, 'aria-expanded': String(isOpen) } : {})}><div class="c-grouphead__label">${isToggle ? CHEVRON_ICON : ''}${label}</div>${trail}</div>`
+const CHEVRON_ICON = '<svg class="c-chevron" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5L8 6l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+
+const Empty = (text) => `<p class="c-empty">${esc(text)}</p>`
+
+const Section = ({ title, body }) => `<section class="c-section">${title ? `<h2 class="c-heading">${esc(title)}</h2>` : ''}${body}</section>`
+
+const Grid = (cards, emptyText = '') => (cards.length ? `<div class="c-grid">${cards.join('')}</div>` : Empty(emptyText))
+
+const List = (rows, emptyText) => (rows.length ? `<ol class="c-list">${rows.join('')}</ol>` : Empty(emptyText))
+
+const FieldList = (pairs) => `<dl class="c-fieldlist">${pairs.filter(([, value]) => value)
+  .map(([label, value]) => `<dt>${esc(label)}</dt><dd>${linkify(value)}</dd>`).join('')}</dl>`
+
+const relativeTime = (time) => {
+  const seconds = Math.max(0, Math.round((Date.now() - new Date(time)) / 1000))
+  if (seconds < 5) return 'now'
+  const [unit, size] = [['d', 86400], ['h', 3600], ['m', 60], ['s', 1]].find(([, size]) => seconds >= size)
+  return `${Math.floor(seconds / size)}${unit}`
+}
+const Time = (time) => `<time data-time="${esc(time)}" title="${esc(new Date(time).toLocaleString())}">${relativeTime(time)}</time>`
+const refreshTimes = () => document.querySelectorAll('time[data-time]').forEach((node) => (node.textContent = relativeTime(node.dataset.time)))
+
+const STATUS_TEXT = { pending: 'Sending…', failed: 'Not sent' }
+const GROUP_MS = 10 * 60 * 1000
+const Avatar = (author) => `<span class="c-avatar c-avatar--${author === SETTINGS.owner ? 'person' : 'agent'}" aria-hidden="true">${esc(author[0].toUpperCase())}</span>`
+const messageStatus = (comment) => (comment.status ? `<span class="c-message__status c-message__status--${comment.status}">${STATUS_TEXT[comment.status]}${comment.status === 'failed' ? ` ${Button({ label: 'Retry', 'data-retry': comment.localId })}` : ''}</span>` : '')
+
+const Comment = (comment, { isContinued = false } = {}) => `<div class="c-message ${isContinued ? 'c-message--continued' : ''} ${comment.status ? `c-message--${comment.status}` : ''}" ${attrs({ 'data-local': comment.localId })}>
+  <div class="c-message__gutter">${isContinued ? '' : Avatar(comment.author)}</div>
+  <div class="c-message__main">
+    ${isContinued ? '' : `<div class="c-message__header"><span class="c-message__author">${esc(comment.author)}</span>${comment.status ? '' : Time(comment.created)}</div>`}
+    ${comment.body ? `<div class="c-message__body">${linkify(comment.body)}</div>` : ''}${Images(comment.images)}${messageStatus(comment)}
+  </div></div>`
+
+const isSameGroup = (previous, comment) => previous && previous.author === comment.author && !previous.status && new Date(comment.created) - new Date(previous.created) < GROUP_MS
+const Thread = (comments, { after = () => '' } = {}) => `<div class="c-thread">${comments.map((comment, index) => Comment(comment, { isContinued: isSameGroup(comments[index - 1], comment) }) + after(comment)).join('')
+  || Empty('No messages yet. Ask the agent anything about this task.')}</div>`
+
+const imageSrc = (image) => (typeof image === 'number' ? `/api/images/${image}` : image)
+const Images = (images = []) => (images.length ? `<div class="c-images">${images.map((image) =>
+  `<a class="c-thumb" href="${esc(imageSrc(image))}" target="_blank" rel="noopener noreferrer"><img src="${esc(imageSrc(image))}" alt="Attached image" loading="lazy"></a>`).join('')}</div>` : '')
+
+const AttachmentChip = ({ localUrl, status }, index) => `<span class="c-attachment ${status === 'uploading' ? 'c-attachment--uploading' : ''}">
+  <img src="${esc(localUrl)}" alt="Attached image">${IconButton({ icon: CLOSE_ICON, label: 'Remove image', 'data-remove-image': index })}</span>`
+
+const Composer = ({ id, name, placeholder, label, draftKey }) =>
+  `<form class="c-composer" id="${esc(id)}"><div class="c-composer__box"><div class="c-attachments" hidden></div>${Input({ multiline: true, name, placeholder, 'data-draft': draftKey })}</div>${Button({ label, variant: 'primary', disabled: true })}</form>`
+
+const DECISION_TEXT = { approved: 'Approved', declined: 'Declined' }
+const ApprovalBox = (request, { isEnabled, isPaired }) => {
+  const what = `<span class="c-approval__what">${esc(request.action)} <span class="c-id">${esc(request.target)}</span></span>`
+  if (request.status !== 'open') return `<div class="c-approval">${what}<span class="c-flag">${DECISION_TEXT[request.status]} ${Time(request.decided)}</span></div>`
+  if (!isEnabled) return `<div class="c-approval">${what}<span class="c-flag">Approval requested. Approvals are turned off.</span></div>`
+  if (!isPaired) return `<form class="c-approval" data-pair>${what}<input class="c-input c-approval__code" name="code" placeholder="Code from bin/board-pair" autocomplete="off">${Button({ label: 'Pair this browser' })}</form>`
+  return `<div class="c-approval">${what}${Button({ label: 'Approve', variant: 'primary', 'data-decide': `${request.id}:approve` })}${Button({ label: 'Decline', 'data-decide': `${request.id}:decline` })}</div>`
+}
+
+const ErrorText = (id) => `<p class="c-error" id="${esc(id)}"></p>`
+
+const HeaderRow = ({ lead, trail = '', isBar = false, tag = 'div', id }) =>
+  `<${tag} class="c-headrow ${isBar ? 'c-headrow--bar' : ''}" ${attrs({ id })}><div class="c-headrow__lead">${lead}</div>${trail ? `<div class="c-headrow__trail">${trail}</div>` : ''}</${tag}>`
+
+const IconButton = ({ icon, label, ...rest }) => `<button class="c-icon-button" type="button" aria-label="${esc(label)}" title="${esc(label)}" ${attrs(rest)}>${icon}</button>`
+const CLOSE_ICON = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>'
+
+const Panel = ({ header, body, footer }) => `${HeaderRow({ tag: 'header', isBar: true, lead: header, trail: IconButton({ icon: CLOSE_ICON, label: 'Close', 'data-close': true }) })}
+  <div class="c-panel__body c-scroll">${body}</div><div class="c-panel__footer">${footer}</div>`

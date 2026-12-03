@@ -1,0 +1,367 @@
+const $ = (selector) => document.querySelector(selector)
+const view = { range: 'week', board: null }
+const ignore = () => {}
+const RANGES = [['today', 'Today'], ['week', 'This week']]
+
+const api = async (path, { method = 'GET', body } = {}) => {
+  const res = await fetch(`/api${path}`, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body && JSON.stringify(body) })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error)
+  return data
+}
+const itemPath = (id, suffix = '') => `/items/${encodeURIComponent(id)}${suffix}`
+const byImpact = (a, b) => (b.impact ?? -1) - (a.impact ?? -1) || (b.done_at ?? '').localeCompare(a.done_at ?? '')
+
+const RECENT_MS = 5 * 60 * 1000
+const RECENT_COUNT = 3
+const recentTaskIds = (open) => {
+  const byActivity = [...open].sort((a, b) => new Date(b.last_activity) - new Date(a.last_activity))
+  const isFresh = (item) => Date.now() - new Date(item.last_activity) < RECENT_MS
+  return new Set(byActivity.filter((item, index) => index < RECENT_COUNT || isFresh(item)).map((item) => item.id))
+}
+
+const renderBoard = () => {
+  const { items, today } = view.board
+  const you = items.filter((item) => item.state === 'you')
+  const recentIds = recentTaskIds(items.filter((item) => item.state === 'work'))
+  const recent = items.filter((item) => recentIds.has(item.id))
+  const work = items.filter((item) => item.state === 'work' && !recentIds.has(item.id))
+  const backlog = items.filter((item) => item.state === 'backlog')
+  const doneThisWeek = items.filter((item) => item.state === 'done')
+  const done = doneThisWeek.filter((item) => view.range === 'week' || item.done_at === today).sort(byImpact)
+  const card = (options = {}) => (item) => TaskCard(item, { ...options, isSelected: item.id === openId() })
+  const groups = [['Needs you', you.map(card())], ['Recent', recent.map(card({ isRecent: true }))], ['In progress', work.map(card())], ['Backlog', backlog.map(card())]]
+  const sections = groups.filter(([, cards]) => cards.length).map(([label, cards]) => Section({ body: GroupHeader({ label: esc(label) }) + Grid(cards) }))
+  if (doneThisWeek.length) sections.push(Section({ body: DoneHeader(done.length) + (isDoneOpen() ? List(done.map(DoneRow), 'Nothing done today.') : '') }))
+  $('#board').innerHTML = sections.join('')
+}
+
+const DONE_OPEN_KEY = 'board:doneOpen'
+const isDoneOpen = () => localStorage.getItem(DONE_OPEN_KEY) === '1'
+const DoneHeader = (count) => GroupHeader({
+  label: `Done ${view.range === 'today' ? 'today' : 'this week'} · ${count}`,
+  trail: isDoneOpen() ? FilterBar({ name: 'range', options: RANGES, current: view.range }) : '',
+  isToggle: true,
+  isOpen: isDoneOpen(),
+})
+const toggleDone = () => {
+  localStorage.setItem(DONE_OPEN_KEY, isDoneOpen() ? '0' : '1')
+  renderBoard()
+}
+
+const NOTIFIED_KEY = 'board:notified'
+const lastReplyAt = (item) => new Date(item.agent_reply_times.at(-1)).toISOString()
+const notifyReplies = (items) => {
+  const notifiedUpTo = localStorage.getItem(NOTIFIED_KEY) ?? new Date().toISOString()
+  const fresh = items.filter((item) => isUnread(item) && lastReplyAt(item) > notifiedUpTo)
+  if (window.Notification?.permission === 'granted') {
+    for (const item of fresh) new Notification(`Bored · ${item.id} ${item.title}`, { body: 'New agent reply', tag: item.id }).onclick = () => {
+      window.focus()
+      location.hash = item.id
+    }
+  }
+  localStorage.setItem(NOTIFIED_KEY, [notifiedUpTo, ...fresh.map(lastReplyAt)].sort().pop())
+}
+
+const openId = () => decodeURIComponent(location.hash.slice(1))
+
+const load = async () => {
+  view.board = await api('/items')
+  renderBoard()
+  const open = view.board.items.find((item) => item.id === openId())
+  const hasNewReply = open && view.shownReplies !== undefined && open.agent_reply_times.length !== view.shownReplies
+  const isEditingPanel = document.activeElement?.closest('#detail select, #detail input')
+  const hasNewFields = open && view.shownUpdated !== undefined && open.updated !== view.shownUpdated && !isEditingPanel
+  if (hasNewReply || hasNewFields) await renderDetail(open.id, { scrollToLatest: hasNewReply })
+  notifyReplies(view.board.items)
+}
+
+let runningLoad = null
+let queuedLoad = null
+const refresh = () => {
+  if (!runningLoad) {
+    runningLoad = load().finally(() => (runningLoad = null))
+    return runningLoad
+  }
+  queuedLoad ??= runningLoad.catch(ignore).then(() => {
+    queuedLoad = null
+    return refresh()
+  })
+  return queuedLoad
+}
+
+const subtaskLine = (child) => Meta([UnreadDot(child), `<a href="#${esc(child.id)}">${TaskId(child)}</a>`, `<span class="c-text">${esc(child.title)}</span>`, StateFlag(child)])
+
+const draftKey = (key) => `board:draft:${key}`
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024
+const composerImages = new Map()
+const liveForm = (form) => document.getElementById(form.id) ?? form
+const isUploading = (form) => form.images.some((image) => image.status === 'uploading')
+const syncComposer = (form) => {
+  const box = form.querySelector('textarea')
+  const hasContent = box.value.trim() || form.images.length
+  form.querySelector('.c-composer > .c-button').disabled = !hasContent || isUploading(form)
+  const strip = form.querySelector('.c-attachments')
+  strip.hidden = !form.images.length
+  strip.innerHTML = form.images.map(AttachmentChip).join('')
+  if (box.dataset.draft) localStorage.setItem(draftKey(box.dataset.draft), box.value)
+  composerImages.set(box.dataset.draft, form.images)
+}
+const showComposerError = (form, message) => {
+  const error = form.parentElement.querySelector('.c-error')
+  if (error) error.textContent = message
+}
+const uploadImage = async (form, file) => {
+  const image = { localUrl: URL.createObjectURL(file), status: 'uploading' }
+  form.images.push(image)
+  syncComposer(form)
+  try {
+    const res = await fetch('/api/images', { method: 'POST', headers: { 'content-type': file.type }, body: file })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error)
+    Object.assign(image, { id: data.id, status: 'ready' })
+  } catch (error) {
+    form.images.splice(form.images.indexOf(image), 1)
+    showComposerError(liveForm(form), error.message)
+  }
+  syncComposer(liveForm(form))
+}
+const addImages = (form, files) => {
+  const images = [...files].filter((file) => file.type.startsWith('image/'))
+  if (!images.length) return false
+  showComposerError(form, '')
+  for (const file of images) {
+    if (!IMAGE_TYPES.includes(file.type)) showComposerError(form, 'Images must be PNG, JPEG, GIF or WebP')
+    else if (file.size > MAX_IMAGE_BYTES) showComposerError(form, 'Images must be 10 MB or smaller')
+    else uploadImage(form, file)
+  }
+  return true
+}
+const mountComposer = (form, onSend) => {
+  const box = form.querySelector('textarea')
+  form.images = composerImages.get(box.dataset.draft) ?? []
+  box.value = localStorage.getItem(draftKey(box.dataset.draft)) ?? ''
+  syncComposer(form)
+  box.onpaste = (event) => {
+    if (addImages(form, event.clipboardData.files)) event.preventDefault()
+  }
+  form.ondragover = (event) => {
+    event.preventDefault()
+    form.classList.add('c-composer--drop')
+  }
+  form.ondragleave = () => form.classList.remove('c-composer--drop')
+  form.ondrop = (event) => {
+    event.preventDefault()
+    form.classList.remove('c-composer--drop')
+    addImages(form, event.dataTransfer.files)
+    box.focus()
+  }
+  form.onclick = (event) => {
+    const remove = event.target.closest('[data-remove-image]')
+    if (!remove) return
+    form.images.splice(Number(remove.dataset.removeImage), 1)
+    syncComposer(form)
+  }
+  form.onsubmit = (event) => {
+    event.preventDefault()
+    const text = box.value.trim()
+    if ((!text && !form.images.length) || isUploading(form)) return
+    const images = form.images
+    box.value = ''
+    form.images = []
+    syncComposer(form)
+    box.focus()
+    onSend(text, images)
+  }
+}
+
+const pending = new Map()
+const scrollThread = () => {
+  const body = $('.c-panel__body')
+  if (body) body.scrollTop = body.scrollHeight
+}
+
+const sendComment = async (itemId, localId) => {
+  const message = pending.get(localId)
+  message.status = 'pending'
+  const node = document.querySelector(`[data-local="${localId}"]`)
+  if (node) node.outerHTML = Comment(message)
+  if (!node) {
+    $('.c-thread .c-empty')?.remove()
+    $('.c-thread').insertAdjacentHTML('beforeend', Comment(message))
+  }
+  scrollThread()
+  try {
+    await api(itemPath(itemId, '/comments'), { method: 'POST', body: { body: message.body, imageIds: message.imageIds } })
+    pending.delete(localId)
+    await renderDetail(itemId, { scrollToLatest: true, keepFocus: true })
+  } catch {
+    message.status = 'failed'
+    const failed = document.querySelector(`[data-local="${localId}"]`)
+    if (failed) failed.outerHTML = Comment(message)
+  }
+}
+
+const renderDetail = async (id, { scrollToLatest = false, keepFocus = false } = {}) => {
+  const [{ item, comments, children, requests }, approvalState] = await Promise.all([api(itemPath(id)), api('/approvals/state')])
+  if (openId() !== id) return
+  const unreadDot = UnreadDot(item)
+  markSeen(id)
+  view.shownReplies = item.agent_reply_times.length
+  view.shownUpdated = item.updated
+  if (view.board) renderBoard()
+  const isComposerFocused = keepFocus || document.activeElement?.closest('#commentForm')
+  const unsent = [...pending.values()].filter((message) => message.itemId === id)
+  $('#detail').innerHTML = Panel({
+    header: `${unreadDot}<input class="c-input c-input--title" aria-label="Title" data-edit="title" data-id="${esc(item.id)}" value="${esc(item.title)}">`,
+    body: `
+    ${Meta([TaskLead(item)])}
+    ${Meta([Select({ label: 'State', options: Object.entries(STATE_LABELS), current: item.state, 'data-edit': 'state', 'data-id': item.id }), PriorityImpactControl(item), itemFlags(item)])}
+    ${FieldList([['Ask', item.ask], ['Waiting on', item.waiting_on], ['Why', item.why], ['Next step', item.action], ['Command', item.cmd], ['Outcome', item.outcome], ['Context', item.context], ['Done', item.done_at]])}
+    ${Images(item.images)}
+    ${Meta((item.links ?? []).map((link) => Link(link.u, link.t)))}
+    ${children.length ? Section({ title: 'Subtasks', body: children.map(subtaskLine).join('') }) : ''}
+    ${Section({ body: Thread([...comments, ...unsent], { after: (comment) => requests.filter((request) => request.comment_id === comment.id).map((request) => ApprovalBox(request, approvalState)).join('') }) })}`,
+    footer: ErrorText('detailError') + Composer({ id: 'commentForm', name: 'body', placeholder: 'Message the agent. Enter sends, Shift+Enter adds a line.', label: 'Send', draftKey: item.id }) })
+  $('#detail').hidden = false
+  if (unreadDot || scrollToLatest) scrollThread()
+  mountComposer($('#commentForm'), (body, images) => {
+    const localId = `local-${Date.now()}`
+    const imageIds = images.map((image) => image.id)
+    pending.set(localId, { localId, itemId: id, author: SETTINGS.owner, body, imageIds, images: images.map((image) => image.localUrl), created: new Date().toISOString() })
+    sendComment(id, localId)
+  })
+  const isDesktop = matchMedia('(min-width: 900px)').matches
+  if (isComposerFocused || (isDesktop && !scrollToLatest)) $('#commentForm textarea').focus({ preventScroll: true })
+}
+
+const decideRequest = async (value) => {
+  const [requestId, decision] = value.split(':')
+  try {
+    await api(`/approvals/${requestId}`, { method: 'POST', body: { decision } })
+    $('#detailError').textContent = ''
+  } catch (error) {
+    $('#detailError').textContent = error.message
+  }
+  await renderDetail(openId(), { keepFocus: false })
+}
+
+document.addEventListener('submit', async (event) => {
+  if (!event.target.matches('[data-pair]')) return
+  event.preventDefault()
+  try {
+    await api('/pair', { method: 'POST', body: { code: event.target.code.value } })
+    $('#detailError').textContent = ''
+    await renderDetail(openId())
+  } catch (error) {
+    $('#detailError').textContent = error.message
+  }
+})
+
+const renderQuickAdd = () => {
+  $('#topbar').outerHTML = HeaderRow({ tag: 'header', isBar: true, id: 'topbar', lead: '<div id="quickAdd"></div>' })
+  $('#quickAdd').innerHTML = Composer({ id: 'quickAddForm', name: 'text', label: 'Add task', draftKey: 'new-task', placeholder: 'Enter a new task…' }) + ErrorText('quickAddError')
+  const form = $('#quickAddForm')
+  mountComposer(form, async (text, images) => {
+    try {
+      const item = await api('/items', { method: 'POST', body: { ask: text, imageIds: images.map((image) => image.id) } })
+      $('#quickAddError').textContent = ''
+      await load()
+      location.hash = item.id
+    } catch (error) {
+      form.text.value = text
+      form.images = images
+      syncComposer(form)
+      $('#quickAddError').textContent = error.message
+    }
+  })
+}
+
+const route = () => {
+  if (!openId()) {
+    $('#detail').hidden = true
+    if (view.board) renderBoard()
+  }
+  if (openId()) renderDetail(openId()).catch((error) => alert(error.message))
+}
+
+document.addEventListener('click', (event) => {
+  if (window.Notification?.permission === 'default' && !localStorage.getItem('board:asked')) {
+    localStorage.setItem('board:asked', '1')
+    Notification.requestPermission()
+  }
+  const target = event.target
+  if (target.dataset.decide) return decideRequest(target.dataset.decide)
+  if (target.dataset.retry) return sendComment(pending.get(target.dataset.retry).itemId, target.dataset.retry)
+  if (target.closest('select, input, textarea, a, .c-field') && !target.closest('[data-close]')) return
+  if (target.closest('.c-composer')) return target.closest('.c-composer').querySelector('textarea').focus()
+  if (target.closest('[data-close]')) location.hash = ''
+  if (!target.closest('[data-range]') && target.closest('[data-toggle-done]')) return toggleDone()
+  const { range } = target.dataset
+  if (range) view.range = range
+  if (range) renderBoard()
+  const opener = target.closest('[data-open]')
+  if (opener) location.hash = opener.dataset.open
+})
+
+document.addEventListener('change', async (event) => {
+  const { edit, id } = event.target.dataset
+  if (!edit) return
+  try {
+    await api(itemPath(id), { method: 'PATCH', body: { [edit]: event.target.value } })
+  } catch (error) {
+    alert(error.message)
+  }
+  await load()
+  if (openId() === id) await renderDetail(id)
+})
+
+document.addEventListener('keydown', (event) => {
+  if (event.target.matches?.('[data-toggle-done]') && (event.key === 'Enter' || event.key === ' ')) {
+    event.preventDefault()
+    return toggleDone()
+  }
+  const box = event.target.closest?.('textarea')
+  if (event.key === 'Escape') {
+    if (box) return box.blur()
+    if (openId()) location.hash = ''
+    return
+  }
+  if (!box || event.key !== 'Enter' || event.isComposing) return
+  if (event.shiftKey && !(event.metaKey || event.ctrlKey)) return
+  event.preventDefault()
+  box.form?.requestSubmit()
+})
+
+document.addEventListener('input', (event) => {
+  const form = event.target.closest?.('.c-composer')
+  if (form) syncComposer(form)
+  if (!event.target.matches('.c-textarea') || CSS.supports('field-sizing', 'content')) return
+  event.target.style.height = 'auto'
+  event.target.style.height = `${Math.min(event.target.scrollHeight + 2, 160)}px`
+})
+
+document.addEventListener('dragover', (event) => event.preventDefault())
+document.addEventListener('drop', (event) => event.preventDefault())
+window.addEventListener('hashchange', route)
+window.addEventListener('focus', refresh)
+setInterval(refresh, 30000)
+const reportRendered = (commentId) => api('/rendered', { method: 'POST', body: { commentId } }).catch(ignore)
+new EventSource('/api/events').onmessage = async ({ data }) => {
+  const change = JSON.parse(data)
+  await refresh()
+  if (change.table === 'board_comments' && change.op === 'INSERT' && change.author !== SETTINGS.owner) reportRendered(change.commentId)
+}
+setInterval(() => {
+  refreshTimes()
+  if (view.board) renderBoard()
+}, 30000)
+const applyLimits = async () => {
+  view.limits = await api('/limits')
+  Object.assign(SETTINGS, { owner: view.limits.owner, prUrl: view.limits.prUrl })
+  document.documentElement.style.setProperty('--card-body-lines', view.limits.cardBodyLines)
+}
+
+renderQuickAdd()
+applyLimits().then(load).then(route)

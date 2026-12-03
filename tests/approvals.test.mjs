@@ -1,0 +1,143 @@
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { join } from 'node:path'
+import pg from 'pg'
+
+const BASE = process.env.BORED_TEST_URL
+const DATABASE_URL = process.env.BORED_DATABASE_URL ?? ''
+if (!BASE || !DATABASE_URL.endsWith('/bored_test')) throw new Error('Run the tests with scripts/test.sh, which uses the bored_test database')
+const ORIGIN = BASE
+const BIN = join(import.meta.dirname, '..', 'bin')
+const db = new pg.Client({ connectionString: DATABASE_URL })
+let itemId
+let wasEnabled
+
+const run = (name, args) => spawnSync(join(BIN, name), args, { encoding: 'utf8', env: process.env })
+const post = (path, body, headers = {}) =>
+  fetch(`${BASE}/api${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
+const setEnabled = (isOn) => db.query("update board_config set value = $1 where key = 'approvals_enabled'", [JSON.stringify(isOn)])
+const approvalCount = async () => (await db.query('select count(*)::int as n from board_approvals')).rows[0].n
+const requestFor = (out) => Number(out.match(/approval request (\d+)/)[1])
+const pairCode = () => run('board-pair', []).stdout.match(/Pairing code: (\w+)/)[1]
+const pairCookie = async () => {
+  const res = await post('/pair', { code: pairCode() }, { origin: ORIGIN })
+  assert.equal(res.status, 200)
+  return res.headers.get('set-cookie').split(';')[0]
+}
+const newRequest = (target = 'app#123@abc1234') => requestFor(run('board-reply', ['--approve', 'post_review', '--target', target, itemId, 'Draft review is ready.', '--as', 'test-agent']).stdout)
+
+before(async () => {
+  await db.connect()
+  wasEnabled = (await db.query("select value from board_config where key = 'approvals_enabled'")).rows[0].value
+  itemId = (await (await post('/items', { ask: 'Approvals test, delete me' })).json()).id
+})
+
+after(async () => {
+  await setEnabled(wasEnabled)
+  await db.end()
+})
+
+test('board-reply rejects an action that is not in approvals.json', () => {
+  const result = run('board-reply', ['--approve', 'merge_pr', '--target', 'app#1@abcdef1', itemId, 'x', '--as', 'test-agent'])
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /not an approvable action/)
+})
+
+test('board-reply rejects a target that does not match the action', () => {
+  const result = run('board-reply', ['--approve', 'post_review', '--target', 'app#123', itemId, 'x', '--as', 'test-agent'])
+  assert.match(result.stderr, /must look like app#123@abc1234/)
+})
+
+test('board-reply refuses to write as the owner', () => {
+  assert.match(run('board-reply', [itemId, 'Approved', '--as', 'owner']).stderr, /--as owner is not allowed/)
+})
+
+test('board-reply stores the request as the agent and records no approval', async () => {
+  const before = await approvalCount()
+  const id = newRequest()
+  run('board-reply', [itemId, 'I approve this myself.', '--as', 'test-agent'])
+  const { rows } = await db.query('select created_by, status from board_approval_requests where id = $1', [id])
+  assert.deepEqual(rows[0], { created_by: 'test-agent', status: 'open' })
+  assert.equal(await approvalCount(), before)
+})
+
+test('approve is refused while approvals are turned off, even from a paired browser', async () => {
+  await setEnabled(false)
+  const cookie = await pairCookie()
+  const res = await post(`/approvals/${newRequest()}`, { decision: 'approve' }, { origin: ORIGIN, cookie })
+  assert.equal(res.status, 403)
+})
+
+test('curl without the pairing cookie gets 403', async () => {
+  await setEnabled(true)
+  const out = execFileSync('curl', ['-s', '-o', '/dev/null', '-w', '%{http_code}', '-X', 'POST', '-H', 'content-type: application/json', '-H', `origin: ${ORIGIN}`,
+    '-d', '{"decision":"approve"}', `${BASE}/api/approvals/${newRequest()}`], { encoding: 'utf8' })
+  assert.equal(out, '403')
+})
+
+test('a forged cookie gets 403', async () => {
+  await setEnabled(true)
+  const res = await post(`/approvals/${newRequest()}`, { decision: 'approve' }, { origin: ORIGIN, cookie: 'board_pairing=1.not-the-secret' })
+  assert.equal(res.status, 403)
+})
+
+test('a paired cookie from another origin or with no origin gets 403', async () => {
+  await setEnabled(true)
+  const cookie = await pairCookie()
+  const id = newRequest()
+  assert.equal((await post(`/approvals/${id}`, { decision: 'approve' }, { origin: 'http://evil.example', cookie })).status, 403)
+  assert.equal((await post(`/approvals/${id}`, { decision: 'approve' }, { cookie })).status, 403)
+})
+
+test('a pairing code works once', async () => {
+  const code = pairCode()
+  assert.equal((await post('/pair', { code }, { origin: ORIGIN })).status, 200)
+  assert.equal((await post('/pair', { code }, { origin: ORIGIN })).status, 403)
+})
+
+test('a comment from a paired browser is only a comment', async () => {
+  await setEnabled(true)
+  const cookie = await pairCookie()
+  const before = await approvalCount()
+  assert.equal((await post(`/items/${itemId}/comments`, { body: 'Approve' }, { origin: ORIGIN, cookie })).status, 200)
+  assert.equal(await approvalCount(), before)
+})
+
+test('a paired browser approves once, and the check marks the approval used', async () => {
+  await setEnabled(true)
+  const cookie = await pairCookie()
+  const id = newRequest()
+  const res = await post(`/approvals/${id}`, { decision: 'approve' }, { origin: ORIGIN, cookie })
+  assert.equal(res.status, 200)
+  const { approvalId } = await res.json()
+  assert.equal((await post(`/approvals/${id}`, { decision: 'approve' }, { origin: ORIGIN, cookie })).status, 409)
+  assert.equal((await post(`/approvals/${id}`, { decision: 'decline' }, { origin: ORIGIN, cookie })).status, 409)
+  const first = run('board-approval-check', [String(approvalId)])
+  assert.equal(first.status, 0)
+  assert.match(first.stdout, /action post_review\ntarget app#123@abc1234/)
+  assert.match(first.stdout, /unused, now marked used/)
+  const second = run('board-approval-check', [String(approvalId)])
+  assert.equal(second.status, 1)
+  assert.match(second.stdout, /state used/)
+})
+
+test('a decline is recorded and cannot be used', async () => {
+  await setEnabled(true)
+  const cookie = await pairCookie()
+  const res = await post(`/approvals/${newRequest()}`, { decision: 'decline' }, { origin: ORIGIN, cookie })
+  const { approvalId } = await res.json()
+  assert.equal(run('board-approval-check', [String(approvalId)]).status, 1)
+})
+
+test('a revoked pairing cannot approve', async () => {
+  await setEnabled(true)
+  const cookie = await pairCookie()
+  run('board-pair', ['--revoke', cookie.split('=')[1].split('.')[0]])
+  assert.equal((await post(`/approvals/${newRequest()}`, { decision: 'approve' }, { origin: ORIGIN, cookie })).status, 403)
+})
+
+test('approval records cannot be deleted or rewritten', async () => {
+  await assert.rejects(db.query('delete from board_approvals'), /never deleted/)
+  await assert.rejects(db.query("update board_approvals set target = 'app#1@abcdef1'"), /only change once/)
+})

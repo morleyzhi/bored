@@ -1,0 +1,21 @@
+#!/usr/bin/env node
+import { createPairCode, listPairings, revokePairings } from '../src/approvals.mjs'
+import { pool } from '../src/db.mjs'
+
+const [command, value] = process.argv.slice(2)
+try {
+  if (command === '--list') {
+    for (const pairing of await listPairings()) console.log(`${pairing.id}  paired ${pairing.created.toISOString()}  ${pairing.revoked_at ? `revoked ${pairing.revoked_at.toISOString()}` : 'active'}  ${pairing.user_agent ?? ''}`)
+  } else if (command === '--revoke' && value) {
+    const revoked = await revokePairings(value)
+    console.log(revoked.length ? `revoked pairing ${revoked.map((row) => row.id).join(', ')}` : 'no active pairing matched')
+  } else if (!command) {
+    const { code, minutes } = await createPairCode()
+    console.log(`Pairing code: ${code}\nEnter it on the board within ${minutes} minutes. It works once.`)
+  } else {
+    console.error('usage: board-pair [--list | --revoke <pairing-id|all>]')
+    process.exitCode = 2
+  }
+} finally {
+  await pool.end()
+}
