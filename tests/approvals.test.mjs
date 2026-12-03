@@ -157,6 +157,29 @@ test('approval records cannot be deleted or rewritten', async () => {
   await assert.rejects(db.query("update board_approvals set target = 'app#1@abcdef1'"), /only change once/)
 })
 
+const decidedRequest = async (decision) => {
+  await setEnabled(true)
+  const cookie = await pairCookie()
+  const requestId = requestOn(await newTask())
+  await post(`/approvals/${requestId}`, { decision }, { origin: ORIGIN, cookie })
+  return requestId
+}
+
+test('a declined approval cannot be marked used', async () => {
+  const requestId = await decidedRequest('decline')
+  await assert.rejects(db.query('update board_approvals set used_at = now() where request_id = $1', [requestId]), /only change once/)
+})
+
+test('an approval id cannot change', async () => {
+  const requestId = await decidedRequest('approve')
+  await assert.rejects(db.query('update board_approvals set id = id + 100000, used_at = now() where request_id = $1', [requestId]), /only change once/)
+})
+
+test('approval records cannot be truncated', async () => {
+  await decidedRequest('decline')
+  await assert.rejects(db.query('truncate board_approvals'), /never deleted/)
+})
+
 test('deciding the last open request moves the task to In progress', async () => {
   await setEnabled(true)
   const cookie = await pairCookie()
