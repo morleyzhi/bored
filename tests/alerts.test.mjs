@@ -36,8 +36,8 @@ const queue = async (token) => {
 }
 
 const DELIVER_ONCE = "const { deliverPending } = await import('./src/alerts.mjs'); const { pool } = await import('./src/db.mjs'); await deliverPending(); await pool.end()"
-const runDeliverer = (claudeBin) => new Promise((done) => {
-  const env = { ...process.env, BORED_RELAY_COMMAND: claudeBin, BORED_ALERTS: '' }
+const runDeliverer = (relayBin) => new Promise((done) => {
+  const env = { ...process.env, BORED_RELAY_COMMAND: relayBin, BORED_ALERTS: '' }
   spawn(process.execPath, ['--input-type=module', '-e', DELIVER_ONCE], { cwd: ROOT, env, stdio: 'ignore' }).on('close', done)
 })
 
