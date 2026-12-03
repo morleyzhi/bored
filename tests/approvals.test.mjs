@@ -214,3 +214,22 @@ test('a paired browser moves its cookie from /api to approval routes', async () 
   assert.ok(cookies.some((line) => line.startsWith(`${cookie};`) && line.includes('Path=/api/approvals;')))
   assert.ok(cookies.some((line) => /Path=\/api;/.test(line) && /Max-Age=0/.test(line)))
 })
+
+test('--ask with --approve keeps the ask question on the card', async () => {
+  const taskId = await newTask()
+  requestOn(taskId, ['--ask', '--action', 'Which repo should I use?'])
+  assert.equal((await taskRow(taskId)).action, 'Which repo should I use?')
+})
+
+test('an approval for a long repo name and a full SHA fits on the card', async () => {
+  const taskId = await newTask()
+  const target = `some-organization/some-repository#123@${'a'.repeat(40)}`
+  const result = run('board-reply', ['--approve', 'post_review', '--target', target, taskId, 'Draft is ready.', '--as', 'test-agent'])
+  assert.equal(result.status, 0, result.stderr)
+})
+
+test('board-reply with a flag missing its value prints the usage', () => {
+  const result = run('board-reply', [itemId, 'Some text', '--as'])
+  assert.equal(result.status, 2)
+  assert.match(result.stderr, /^usage:/)
+})
