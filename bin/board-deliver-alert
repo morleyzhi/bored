@@ -1,0 +1,8 @@
+#!/usr/bin/env node
+import { text } from 'node:stream/consumers'
+import { deliver } from '../src/alerts.mjs'
+import { pool } from '../src/db.mjs'
+
+process.stdout.on('error', () => {})
+await deliver(JSON.parse(await text(process.stdin)))
+await pool.end()

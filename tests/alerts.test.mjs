@@ -36,10 +36,14 @@ const queue = async (token) => {
 }
 
 const DELIVER_ONCE = "const { deliverPending } = await import('./src/alerts.mjs'); const { pool } = await import('./src/db.mjs'); await deliverPending(); await pool.end()"
-const runDeliverer = (relayBin) => new Promise((done) => {
-  const env = { ...process.env, BORED_RELAY_COMMAND: relayBin, BORED_ALERTS: '' }
-  spawn(process.execPath, ['--input-type=module', '-e', DELIVER_ONCE], { cwd: ROOT, env, stdio: 'ignore' }).on('close', done)
-})
+const startDeliverer = (relayBin) =>
+  spawn(process.execPath, ['--input-type=module', '-e', DELIVER_ONCE], {
+    cwd: ROOT,
+    env: { ...process.env, BORED_RELAY_COMMAND: relayBin, BORED_ALERTS: '' },
+    stdio: 'ignore',
+  })
+const runDeliverer = (relayBin) => new Promise((done) => startDeliverer(relayBin).on('close', done))
+const wait = (ms) => new Promise((done) => setTimeout(done, ms))
 
 test('two delivering processes send a queued alert once', async () => {
   const relay = fakeRelay()
@@ -64,4 +68,19 @@ test('a relay that hangs is killed after the timeout', { timeout: 5000 }, async 
   const result = await alerts.relay('hello', { timeoutMs: 300 })
   delete process.env.FAKE_RELAY_SECONDS
   assert.notEqual(result.code, 0)
+})
+
+test('a server killed mid-relay leaves the alert marked delivered, so the next server does not send it again', async () => {
+  const relay = fakeRelay()
+  const token = `restart-${Date.now()}`
+  await queue(token)
+  const server = startDeliverer(relay.bin)
+  await wait(400)
+  server.kill('SIGKILL')
+  await wait(2500)
+  await db.query('update board_alerts set retry_at = now() - interval \'1 second\' where message = $1', [token])
+  await runDeliverer(relay.bin)
+  const { rows } = await db.query('select delivered_at from board_alerts where message = $1', [token])
+  assert.ok(rows[0].delivered_at)
+  assert.equal(relay.sends(token), 1)
 })
