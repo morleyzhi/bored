@@ -6,7 +6,7 @@ import vm from 'node:vm'
 
 const storage = new Map()
 const context = vm.createContext({ URL, localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) } })
-vm.runInContext(`${readFileSync(join(import.meta.dirname, '..', 'public', 'components.js'), 'utf8')}\nglobalThis.exported = { Avatar, Link, Markdown }`, context)
+vm.runInContext(`${readFileSync(join(import.meta.dirname, '..', 'public', 'components.js'), 'utf8')}\nglobalThis.exported = { Avatar, Link, Markdown, TaskCard }`, context)
 const { Link } = context.exported
 
 test('Link renders a javascript: URL as plain text', () => {
@@ -36,4 +36,22 @@ test('a copy block with several lines renders as a multi-line field that keeps i
 
 test('a one-line copy block stays a single-line field', () => {
   assert.match(context.exported.Markdown('```copy\nonly line\n```'), /<input class="c-input c-copy__input" readonly aria-label="Text to paste" value="only line">/)
+})
+
+const card = (fields) => context.exported.TaskCard({ id: 'T1', state: 'work', title: 'A task', priority: null, impact: null, holder: 'agent', updated: new Date().toISOString(), agent_reply_times: [], ...fields })
+const cardTrail = (fields) => card(fields).match(/<div class="c-headrow__trail">([\s\S]*?)<\/div>/)?.[1] ?? ''
+
+test('cards show priority as P0 to P3', () => {
+  assert.deepEqual(['critical', 'high', 'medium', 'low'].map((priority) => cardTrail({ priority }).match(/P\d/)?.[0]), ['P0', 'P1', 'P2', 'P3'])
+})
+
+test('cards show impact as an icon with 1 to 3 filled bars, labeled with the level', () => {
+  const icons = ['low', 'medium', 'high'].map((impact) => cardTrail({ impact }))
+  assert.deepEqual(icons.map((html) => html.match(/aria-label="([^"]+)"/)?.[1]), ['Low impact', 'Medium impact', 'High impact'])
+  assert.deepEqual(icons.map((html) => (html.match(/c-impact__bar--on/g) ?? []).length), [1, 2, 3])
+})
+
+test('a card with no priority or impact shows neither', () => {
+  assert.equal(cardTrail({}), '')
+  assert.doesNotMatch(card({}), /c-impact|>P\d/)
 })

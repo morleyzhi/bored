@@ -118,8 +118,17 @@ const PriorityImpactControl = (item) => `<span class="c-controls">
   ${Select({ label: 'Impact', options: [['', '-'], ...IMPACT_LEVELS], current: item.impact, 'data-edit': 'impact', 'data-id': item.id })}
 </span>`
 
-const PriorityImpactText = (item) => [item.priority && `${levelLabel(PRIORITY_LEVELS, item.priority)} priority`, item.impact && `${levelLabel(IMPACT_LEVELS, item.impact)} impact`]
-  .filter(Boolean).join(' · ')
+const PRIORITY_CODES = { critical: 'P0', high: 'P1', medium: 'P2', low: 'P3' }
+const IMPACT_BARS = { low: 1, medium: 2, high: 3 }
+const IMPACT_BAR_HEIGHTS = [3, 5, 7]
+const ImpactIcon = (impact) => {
+  const label = `${levelLabel(IMPACT_LEVELS, impact)} impact`
+  const bars = IMPACT_BAR_HEIGHTS.map((height, index) =>
+    `<rect class="c-impact__bar ${index < IMPACT_BARS[impact] ? 'c-impact__bar--on' : ''}" x="${3 + index * 3}" y="${11 - height}" width="2" height="${height}" rx="0.5"/>`).join('')
+  return `<span class="c-impact" role="img" aria-label="${label}" title="${label}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="0.75" y="0.75" width="12.5" height="12.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/>${bars}</svg></span>`
+}
+const PriorityImpactText = (item) => [item.priority && `<span class="c-priority" title="${levelLabel(PRIORITY_LEVELS, item.priority)} priority">${PRIORITY_CODES[item.priority]}</span>`, item.impact && ImpactIcon(item.impact)]
+  .filter(Boolean).join('')
 
 const TaskLead = (item) => `<span>${[TaskId(item), esc(item.area), item.holder && esc(item.holder), item.parent_id && `part of <a href="#${esc(item.parent_id)}">${esc(item.parent_id)}</a>`].filter(Boolean).join(' · ')}</span>`
 
