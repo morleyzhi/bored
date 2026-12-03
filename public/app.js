@@ -212,6 +212,8 @@ const renderDetail = async (id, { scrollToLatest = false, keepFocus = false } = 
   view.shownUpdated = item.updated
   if (view.board) renderBoard()
   const isComposerFocused = keepFocus || document.activeElement?.closest('#commentForm')
+  const keptScroll = view.shownId === id ? $('.c-panel__body')?.scrollTop : undefined
+  view.shownId = id
   const unsent = [...pending.values()].filter((message) => message.itemId === id)
   $('#detail').innerHTML = Panel({
     header: `${unreadDot}<input class="c-input c-input--title" aria-label="Title" data-edit="title" data-id="${esc(item.id)}" value="${esc(item.title)}">`,
@@ -226,6 +228,8 @@ const renderDetail = async (id, { scrollToLatest = false, keepFocus = false } = 
     footer: ErrorText('detailError') + Composer({ id: 'commentForm', name: 'body', placeholder: 'Message the agent. Enter sends, Shift+Enter adds a line.', label: 'Send', draftKey: item.id }) })
   $('#detail').hidden = false
   if (unreadDot || scrollToLatest) scrollThread()
+  else if (keptScroll !== undefined) $('.c-panel__body').scrollTop = keptScroll
+  keepDecisionRowInPlace()
   mountComposer($('#commentForm'), (body, images) => {
     const localId = `local-${Date.now()}`
     const imageIds = images.map((image) => image.id)
@@ -236,15 +240,52 @@ const renderDetail = async (id, { scrollToLatest = false, keepFocus = false } = 
   if (isComposerFocused || (isDesktop && !scrollToLatest)) $('#commentForm textarea').focus({ preventScroll: true })
 }
 
-const decideRequest = async (value) => {
-  const [requestId, decision] = value.split(':')
+const ANCHOR_MS = 5000
+const keepDecisionRowInPlace = () => {
+  const anchor = view.decisionAnchor
+  if (!anchor || Date.now() > anchor.until) return
+  const row = document.querySelector(`#detail [data-request="${anchor.requestId}"]`)
+  if (row) $('.c-panel__body').scrollTop += row.getBoundingClientRect().top - anchor.top
+}
+
+const COPIED_MS = 1500
+const copyText = async (button) => {
+  const input = button.closest('.c-copy').querySelector('input')
+  try {
+    await navigator.clipboard.writeText(input.value)
+  } catch {
+    input.select()
+    document.execCommand('copy')
+  }
+  button.textContent = 'Copied'
+  clearTimeout(button.resetTimer)
+  button.resetTimer = setTimeout(() => (button.textContent = 'Copy'), COPIED_MS)
+}
+
+const leaveNeedsYou = ({ itemId, decision, agent }) => {
+  const item = view.board?.items.find((candidate) => candidate.id === itemId)
+  const hasOpenRequest = document.querySelector('#detail [data-decide]')
+  if (!item || item.state !== 'you' || item.has_open_ask || hasOpenRequest) return
+  Object.assign(item, { state: 'work', action: decision === 'approve' ? 'Approved' : 'Declined', waiting_on: agent })
+  renderBoard()
+}
+
+const decideRequest = async (button) => {
+  const [requestId, decision] = button.dataset.decide.split(':')
+  const itemId = openId()
+  const row = button.closest('.c-approval')
+  const what = row.querySelector('.c-approval__what').outerHTML
+  view.decisionAnchor = { requestId, top: row.getBoundingClientRect().top, until: Date.now() + ANCHOR_MS }
+  row.innerHTML = what + DecisionFlag(decision === 'approve' ? 'approved' : 'declined', new Date())
+  leaveNeedsYou({ itemId, decision, agent: row.dataset.agent })
   try {
     await api(`/approvals/${requestId}`, { method: 'POST', body: { decision } })
     $('#detailError').textContent = ''
   } catch (error) {
     $('#detailError').textContent = error.message
+    await load()
   }
-  await renderDetail(openId(), { keepFocus: false })
+  if (openId() === itemId) await renderDetail(itemId)
 }
 
 document.addEventListener('submit', async (event) => {
@@ -292,7 +333,9 @@ document.addEventListener('click', (event) => {
     Notification.requestPermission()
   }
   const target = event.target
-  if (target.dataset.decide) return decideRequest(target.dataset.decide)
+  if (target.dataset.decide) return decideRequest(target)
+  if (target.dataset.copy !== undefined) return copyText(target)
+  if (target.matches('.c-copy__input')) return target.select()
   if (target.dataset.retry) return sendComment(pending.get(target.dataset.retry).itemId, target.dataset.retry)
   if (target.closest('select, input, textarea, a, .c-field') && !target.closest('[data-close]')) return
   if (target.closest('.c-composer')) return target.closest('.c-composer').querySelector('textarea').focus()

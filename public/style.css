@@ -171,6 +171,7 @@ select.c-input { width: auto; padding: 1px var(--space-1); font-size: var(--text
 .c-message--pending { opacity: .5; }
 .c-approval { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-1) 0 var(--space-2) 46px; }
 .c-approval__what { font-weight: 600; }
+.c-approval > .c-flag { padding: 3px 0; border: 1px solid transparent; }
 .c-approval__code { width: 200px; }
 .c-avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius); font-weight: 600; font-size: var(--text-s); color: #fff; text-shadow: none; }
 .c-avatar--person { background: var(--color-link); }
@@ -178,7 +179,14 @@ select.c-input { width: auto; padding: 1px var(--space-1); font-size: var(--text
 .c-message__header { display: flex; align-items: baseline; gap: var(--space-2); }
 .c-message__author { font-weight: 600; }
 .c-message__header time { font-size: var(--text-s); color: var(--color-quiet); }
-.c-message__body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.c-message__body { overflow-wrap: anywhere; display: grid; gap: var(--space-2); }
+.c-message__body > * { margin: 0; }
+.c-md-list { padding-left: 20px; display: grid; gap: 2px; }
+.c-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; background: color-mix(in srgb, var(--color-ink) 6%, transparent); border-radius: var(--radius); padding: 1px 4px; }
+.c-pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--text-s); background: color-mix(in srgb, var(--color-ink) 5%, transparent); border-radius: var(--radius); padding: var(--space-2); white-space: pre-wrap; }
+.c-copy { display: flex; gap: var(--space-2); align-items: center; }
+.c-copy .c-button { flex: none; white-space: nowrap; min-width: 76px; }
+.c-copy__input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--text-s); }
 .c-message__status { font-size: var(--text-s); color: var(--color-quiet); }
 .c-message__status--failed { color: var(--color-danger); }
 .c-message__status .c-button { padding: 0 8px; margin-left: var(--space-1); }

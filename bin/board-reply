@@ -32,7 +32,7 @@ try {
   const approvalCard = isApproval ? checkLength('action', `Approve ${approveAction} ${approveTarget}?`) : null
   const action = isAsk ? checkLength('action', actionOption ?? lastQuestion(text) ?? '') : null
   if (isAsk && !action) throw new InputError('--ask needs a question for the card: pass --action "<question>" or end the reply with one.')
-  const comment = await addComment({ itemId, author, body: text })
+  const comment = await addComment({ itemId, author, body: text, isAsk })
   if (isAsk) await askOwner({ itemId, action })
   if (isApproval) {
     const request = await createRequest({ itemId, commentId: comment.id, action: approveAction, target: approveTarget, createdBy: author })

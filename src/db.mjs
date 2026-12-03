@@ -13,6 +13,20 @@ pg.types.setTypeParser(1082, (text) => text)
 pg.types.setTypeParser(1700, Number)
 export const pool = new pg.Pool({ connectionString: CONFIG.databaseUrl, max: 4 })
 export const query = async (text, values) => (await pool.query(text, values)).rows
+export const inTransaction = async (run) => {
+  const client = await pool.connect()
+  try {
+    await client.query('begin')
+    const result = await run(async (text, values) => (await client.query(text, values)).rows)
+    await client.query('commit')
+    return result
+  } catch (error) {
+    await client.query('rollback')
+    throw error
+  } finally {
+    client.release()
+  }
+}
 
 
 export const migrate = async () => {
@@ -20,11 +34,16 @@ export const migrate = async () => {
   for (const file of (await readdir(dir)).sort()) await pool.query(await readFile(join(dir, file), 'utf8'))
 }
 
+export const DECISION_NOTES = ['Approved', 'Declined']
+export const HAS_OPEN_ASK = `exists (select 1 from board_comments q where q.item_id = b.id and q.is_ask
+  and q.created > coalesce((select max(m.created) from board_comments m where m.item_id = b.id and m.author = '${CONFIG.owner.replaceAll("'", "''")}'), '-infinity'))`
+
 const ITEM_COLUMNS = `b.id, b.state, b.priority, b.impact, b.outcome, b.area, b.title, b.why, b.ask, b.action,
   b.context, b.cmd, b.links, b.holder, b.waiting_on, b.done_at, b.updated, b.parent_id, b.created_by,
   (select count(*)::int from board_comments c where c.item_id = b.id) as comment_count,
   (select c.author from board_comments c where c.item_id = b.id order by c.created desc, c.id desc limit 1) as last_author,
   (select coalesce(json_agg(c.created order by c.created), '[]') from board_comments c where c.item_id = b.id and c.author <> '${CONFIG.owner.replaceAll("'", "''")}') as agent_reply_times,
+  ${HAS_OPEN_ASK} as has_open_ask,
   greatest(b.updated, (select max(c.created) from board_comments c where c.item_id = b.id)) as last_activity`
 
 const TIMEZONE = `'${CONFIG.timezone.replaceAll("'", "''")}'`
@@ -153,7 +172,8 @@ export const setItemFields = async ({ itemId, fields }) => {
 }
 
 export const askOwner = async ({ itemId, action }) => {
-  await query(`update board_items set state = 'you', action = $2, updated = now() where id = $1`, [itemId, checkLength('action', action)])
+  await query(`update board_items set state = 'you', action = $2, updated = now(),
+    waiting_on = case when action = any($3) then null else waiting_on end where id = $1`, [itemId, checkLength('action', action), DECISION_NOTES])
 }
 
 export const addImage = async ({ path, type, bytes }) => {
@@ -173,13 +193,13 @@ export const attachImages = async ({ itemId, commentId = null, imageIds = [] }) 
   return rows.map((row) => row.path)
 }
 
-export const addComment = async ({ itemId, author, body, hasImages = false }) => {
+export const addComment = async ({ itemId, author, body, hasImages = false, isAsk = false }) => {
   if (!body?.trim() && !hasImages) throw new InputError('A comment needs text')
   const [item] = await query('select id, title from board_items where id = $1', [itemId])
   if (!item) throw new InputError(`No task ${itemId}`)
   const [comment] = await query(
-    'insert into board_comments (item_id, author, body) values ($1, $2, $3) returning id, author, body, created',
-    [itemId, author, body?.trim() ?? ''],
+    'insert into board_comments (item_id, author, body, is_ask) values ($1, $2, $3, $4) returning id, author, body, created',
+    [itemId, author, body?.trim() ?? '', isAsk],
   )
   return comment
 }

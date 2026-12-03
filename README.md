@@ -72,6 +72,14 @@ bin/board-split <task-id> "<subtask>" ["<subtask>" ...] --as <agent>
 
 Your tasks get `M` ids (`M1`, `M2`). Agent comments don't send alerts.
 
+Replies render Markdown: `-` and `1.` lists, `**bold**`, `` `code` ``, fenced code blocks and links. Raw HTML shows as text. A phrase you have to paste somewhere, such as into an agent's chat, goes in its own fenced block marked `copy`, which shows as a read-only field with a Copy button:
+
+````
+```copy
+approve the checkout fixes
+```
+````
+
 ### Writing cards
 
 A card is read in a second, so each field has one job:
@@ -102,6 +110,7 @@ bin/board-approval-check <id>   # prints the record and marks it used; exits 1 i
 
 - `src/approvals.json` lists every allowed action and the shape of its target. `board-reply` rejects any other action or target.
 - The server accepts a decision only with the pairing cookie (HttpOnly, SameSite=Strict; Postgres keeps only its SHA-256), an `Origin` of this server, and approvals on. Anything else gets 403.
+- Approve and Decline turn into the decision ("Approved 2:13 PM") in the same spot, and neither pane scrolls. When a decision leaves the task with no open request and no unanswered `--ask` (an `--ask` comment newer than your last comment), the server moves it to In progress in the same transaction, with `Approved; waiting on <agent>` or `Declined; waiting on <agent>` on the card. The next `--ask` or `--approve` brings it back to Needs you.
 - Each request is decided once, and every decision is a row in `board_approvals`, which a trigger keeps from being deleted or rewritten.
 
 Anything running as your user can still write to Postgres or read the browser's cookies. With `BORED_NOTIFIER=mac`, each new pairing shows a notification with the command to revoke it.

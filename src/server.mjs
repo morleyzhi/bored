@@ -55,7 +55,7 @@ const decideRequest = async (req, requestId) => {
   const result = await decide({ requestId, decision, pairingId })
   const verdict = result.decision === 'approve' ? 'verified' : 'declined'
   await relayToAgents(result.item_id, `[Board approval ${verdict}] ${result.action} ${result.target} id=${result.approvalId}\nTask ${result.item_id}. Run ${join(import.meta.dirname, '..', 'bin', 'board-approval-check')} ${result.approvalId} before acting: it prints the stored record and marks it used.`)
-  return { status: result.decision === 'approve' ? 'approved' : 'declined', approvalId: result.approvalId }
+  return { status: result.decision === 'approve' ? 'approved' : 'declined', approvalId: result.approvalId, isMovedToWork: result.isMovedToWork }
 }
 
 const imageList = (paths) => (paths.length ? `\nImages (one file path per line):\n${paths.join('\n')}` : '')

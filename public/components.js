@@ -17,6 +17,49 @@ const linkify = (text) => {
   }
   return html + esc(source.slice(last))
 }
+const inlineMarkdown = (text) => text.split(/(`[^`\n]+`)/)
+  .map((part, index) => (index % 2 ? `<code class="c-code">${esc(part.slice(1, -1))}</code>` : linkify(part).replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>')))
+  .join('')
+const LIST_ITEM = /^\s*(?:[-*]|(\d+)[.)])\s+(.*)$/
+const FENCE = /^\s*```\s*([\w-]*)\s*$/
+const HEADING = /^#{1,6}\s+(.*)$/
+const isBlockStart = (line) => LIST_ITEM.test(line) || FENCE.test(line) || HEADING.test(line)
+const CopyField = (text) => `<div class="c-copy"><input class="c-input c-copy__input" readonly aria-label="Text to paste" value="${esc(text)}">${Button({ label: 'Copy', 'data-copy': true })}</div>`
+const Markdown = (source) => {
+  const lines = String(source ?? '').replace(/\r\n/g, '\n').split('\n')
+  const blocks = []
+  let index = 0
+  while (index < lines.length) {
+    const line = lines[index]
+    const fence = line.match(FENCE)
+    const item = line.match(LIST_ITEM)
+    const heading = line.match(HEADING)
+    if (fence) {
+      const body = []
+      for (index += 1; index < lines.length && !FENCE.test(lines[index]); index += 1) body.push(lines[index])
+      index += 1
+      blocks.push(fence[1] === 'copy' ? CopyField(body.join(' ').trim()) : `<pre class="c-pre"><code>${esc(body.join('\n'))}</code></pre>`)
+    } else if (item) {
+      const isOrdered = Boolean(item[1])
+      const items = []
+      for (let next = item; next && Boolean(next[1]) === isOrdered; next = lines[index]?.match(LIST_ITEM)) {
+        items.push(`<li>${inlineMarkdown(next[2])}</li>`)
+        index += 1
+      }
+      blocks.push(isOrdered ? `<ol class="c-md-list" start="${Number(item[1])}">${items.join('')}</ol>` : `<ul class="c-md-list">${items.join('')}</ul>`)
+    } else if (heading) {
+      blocks.push(`<p><strong>${inlineMarkdown(heading[1])}</strong></p>`)
+      index += 1
+    } else if (!line.trim()) {
+      index += 1
+    } else {
+      const paragraph = []
+      for (; index < lines.length && lines[index].trim() && !isBlockStart(lines[index]); index += 1) paragraph.push(inlineMarkdown(lines[index]))
+      blocks.push(`<p>${paragraph.join('<br>')}</p>`)
+    }
+  }
+  return blocks.join('')
+}
 const attrs = (map = {}) => Object.entries(map).filter(([, value]) => value !== undefined && value !== false)
   .map(([key, value]) => (value === true ? key : `${key}="${esc(value)}"`)).join(' ')
 const STALE_MS = 2 * 24 * 60 * 60 * 1000
@@ -72,13 +115,15 @@ const TaskId = ({ id }) => `<span class="c-id">${esc(id)}</span>`
 
 const Meta = (parts) => `<div class="c-meta">${parts.filter(Boolean).join('')}</div>`
 
+const DECISION_NOTES = ['Approved', 'Declined']
+const waitingText = (item) => (DECISION_NOTES.includes(item.action) ? `${item.action}; waiting on ${item.waiting_on}` : `waiting on ${item.waiting_on}`)
 const TaskCard = (item, { isRecent = false, isSelected = false } = {}) => `<article class="c-card ${item.state === 'you' ? 'c-card--attention' : ''} ${item.state === 'backlog' ? 'c-card--backlog' : ''} ${isRecent ? 'c-card--recent' : ''} ${isSelected ? 'c-card--selected' : ''}" data-open="${esc(item.id)}">
   ${HeaderRow({ lead: UnreadDot(item) + TaskLead(item), trail: PriorityImpactText(item) })}
   <p class="c-title c-clamp">${esc(item.title)}</p>
   ${item.why ? `<p class="c-text c-clamp">${esc(item.why)}</p>` : ''}
   ${item.state === 'you' && item.action ? `<p class="c-text c-action">${esc(item.action)}</p>` : ''}
   ${item.state === 'you' && item.cmd ? `<p class="c-command">${esc(item.cmd)}</p>` : ''}
-  ${itemFlags(item) || item.waiting_on ? Meta([item.waiting_on && `<span>waiting on ${esc(item.waiting_on)}</span>`, itemFlags(item)]) : ''}
+  ${itemFlags(item) || item.waiting_on ? Meta([item.waiting_on && `<span>${esc(waitingText(item))}</span>`, itemFlags(item)]) : ''}
 </article>`
 
 const DoneRow = (item) => `<li class="c-row" data-open="${esc(item.id)}">
@@ -118,7 +163,7 @@ const Comment = (comment, { isContinued = false } = {}) => `<div class="c-messag
   <div class="c-message__gutter">${isContinued ? '' : Avatar(comment.author)}</div>
   <div class="c-message__main">
     ${isContinued ? '' : `<div class="c-message__header"><span class="c-message__author">${esc(comment.author)}</span>${comment.status ? '' : Time(comment.created)}</div>`}
-    ${comment.body ? `<div class="c-message__body">${linkify(comment.body)}</div>` : ''}${Images(comment.images)}${messageStatus(comment)}
+    ${comment.body ? `<div class="c-message__body">${Markdown(comment.body)}</div>` : ''}${Images(comment.images)}${messageStatus(comment)}
   </div></div>`
 
 const isSameGroup = (previous, comment) => previous && previous.author === comment.author && !previous.status && new Date(comment.created) - new Date(previous.created) < GROUP_MS
@@ -136,12 +181,14 @@ const Composer = ({ id, name, placeholder, label, draftKey }) =>
   `<form class="c-composer" id="${esc(id)}"><div class="c-composer__box"><div class="c-attachments" hidden></div>${Input({ multiline: true, name, placeholder, 'data-draft': draftKey })}</div>${Button({ label, variant: 'primary', disabled: true })}</form>`
 
 const DECISION_TEXT = { approved: 'Approved', declined: 'Declined' }
+const ClockTime = (time) => `<time title="${esc(new Date(time).toLocaleString())}">${esc(new Date(time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}</time>`
+const DecisionFlag = (status, time) => `<span class="c-flag">${DECISION_TEXT[status]} ${ClockTime(time)}</span>`
 const ApprovalBox = (request, { isEnabled, isPaired }) => {
   const what = `<span class="c-approval__what">${esc(request.action)} <span class="c-id">${esc(request.target)}</span></span>`
-  if (request.status !== 'open') return `<div class="c-approval">${what}<span class="c-flag">${DECISION_TEXT[request.status]} ${Time(request.decided)}</span></div>`
+  if (request.status !== 'open') return `<div class="c-approval" data-request="${request.id}">${what}${DecisionFlag(request.status, request.decided)}</div>`
   if (!isEnabled) return `<div class="c-approval">${what}<span class="c-flag">Approval requested. Approvals are turned off.</span></div>`
   if (!isPaired) return `<form class="c-approval" data-pair>${what}<input class="c-input c-approval__code" name="code" placeholder="Code from bin/board-pair" autocomplete="off">${Button({ label: 'Pair this browser' })}</form>`
-  return `<div class="c-approval">${what}${Button({ label: 'Approve', variant: 'primary', 'data-decide': `${request.id}:approve` })}${Button({ label: 'Decline', 'data-decide': `${request.id}:decline` })}</div>`
+  return `<div class="c-approval" data-request="${request.id}" data-agent="${esc(request.created_by)}">${what}${Button({ label: 'Approve', variant: 'primary', 'data-decide': `${request.id}:approve` })}${Button({ label: 'Decline', 'data-decide': `${request.id}:decline` })}</div>`
 }
 
 const ErrorText = (id) => `<p class="c-error" id="${esc(id)}"></p>`

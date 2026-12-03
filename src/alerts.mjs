@@ -52,6 +52,7 @@ export const alertAgents = async ({ item, what, author = CONFIG.owner, isNewTask
   const lines = [`[Board ${item.id} from ${author}] ${what}`, describe(item)]
   if (isNewTask) lines.push(claimHint(item))
   lines.push(`Reply with: ${REPLY} ${item.id} "<text>" (or ${REPLY} --ask --action "<short question>" ${item.id} "<full reply>" to put it in Needs you)`)
+  lines.push('Replies render Markdown: use a - or 1. list for 3 or more items, **bold**, `code` and links. Put a phrase the owner must paste somewhere in its own ```copy fenced block, which shows as a field with a Copy button.')
   await relayToAgents(item.id, lines.join('\n'))
 }
 

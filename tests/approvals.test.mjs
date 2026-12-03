@@ -27,6 +27,10 @@ const pairCookie = async () => {
 }
 const newRequest = (target = 'app#123@abc1234') => requestFor(run('board-reply', ['--approve', 'post_review', '--target', target, itemId, 'Draft review is ready.', '--as', 'test-agent']).stdout)
 
+const newTask = async () => (await (await post('/items', { ask: 'Decision test, delete me' })).json()).id
+const requestOn = (taskId, extra = []) => requestFor(run('board-reply', [...extra, '--approve', 'post_review', '--target', 'app#123@abc1234', taskId, 'Draft review is ready.', '--as', 'test-agent']).stdout)
+const taskRow = async (taskId) => (await db.query('select state, action, waiting_on from board_items where id = $1', [taskId])).rows[0]
+
 before(async () => {
   await db.connect()
   wasEnabled = (await db.query("select value from board_config where key = 'approvals_enabled'")).rows[0].value
@@ -140,4 +144,34 @@ test('a revoked pairing cannot approve', async () => {
 test('approval records cannot be deleted or rewritten', async () => {
   await assert.rejects(db.query('delete from board_approvals'), /never deleted/)
   await assert.rejects(db.query("update board_approvals set target = 'app#1@abcdef1'"), /only change once/)
+})
+
+test('deciding the last open request moves the task to In progress', async () => {
+  await setEnabled(true)
+  const cookie = await pairCookie()
+  const taskId = await newTask()
+  const [first, second] = [requestOn(taskId), requestOn(taskId)]
+  await post(`/approvals/${first}`, { decision: 'approve' }, { origin: ORIGIN, cookie })
+  assert.equal((await taskRow(taskId)).state, 'you')
+  const res = await post(`/approvals/${second}`, { decision: 'decline' }, { origin: ORIGIN, cookie })
+  assert.equal((await res.json()).isMovedToWork, true)
+  assert.deepEqual(await taskRow(taskId), { state: 'work', action: 'Declined', waiting_on: 'test-agent' })
+})
+
+test('an unanswered --ask keeps the task in Needs you after a decision', async () => {
+  await setEnabled(true)
+  const cookie = await pairCookie()
+  const taskId = await newTask()
+  const id = requestOn(taskId, ['--ask', '--action', 'Which repo?'])
+  await post(`/approvals/${id}`, { decision: 'approve' }, { origin: ORIGIN, cookie })
+  assert.equal((await taskRow(taskId)).state, 'you')
+})
+
+test('a later --ask brings a decided task back to Needs you without the waiting note', async () => {
+  await setEnabled(true)
+  const cookie = await pairCookie()
+  const taskId = await newTask()
+  await post(`/approvals/${requestOn(taskId)}`, { decision: 'approve' }, { origin: ORIGIN, cookie })
+  run('board-reply', ['--ask', '--action', 'Post the second review too?', taskId, 'Posted.', '--as', 'test-agent'])
+  assert.deepEqual(await taskRow(taskId), { state: 'you', action: 'Post the second review too?', waiting_on: null })
 })

@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { InputError } from './errors.mjs'
-import { query } from './db.mjs'
+import { DECISION_NOTES, HAS_OPEN_ASK, inTransaction, query } from './db.mjs'
 
 export const ALLOWED = JSON.parse(readFileSync(join(import.meta.dirname, 'approvals.json'), 'utf8'))
 export const COOKIE = 'board_pairing'
@@ -59,16 +59,25 @@ export const pairingFromCookie = async (header) => {
 export const decide = async ({ requestId, decision, pairingId }) => {
   if (!['approve', 'decline'].includes(decision)) throw new InputError('The decision must be approve or decline')
   const status = decision === 'approve' ? 'approved' : 'declined'
-  const [request] = await query(
-    "update board_approval_requests set status = $2 where id = $1 and status = 'open' returning id, item_id, action, target",
-    [requestId, status],
-  )
-  if (!request) throw new ConflictError('This approval request is already decided or does not exist')
-  const [approval] = await query(
-    'insert into board_approvals (request_id, decision, action, target, pairing_id) values ($1, $2, $3, $4, $5) returning id',
-    [request.id, decision, request.action, request.target, pairingId],
-  )
-  return { ...request, decision, approvalId: approval.id }
+  return inTransaction(async (run) => {
+    const [request] = await run(
+      "update board_approval_requests set status = $2 where id = $1 and status = 'open' returning id, item_id, action, target, created_by",
+      [requestId, status],
+    )
+    if (!request) throw new ConflictError('This approval request is already decided or does not exist')
+    const [approval] = await run(
+      'insert into board_approvals (request_id, decision, action, target, pairing_id) values ($1, $2, $3, $4, $5) returning id',
+      [request.id, decision, request.action, request.target, pairingId],
+    )
+    const moved = await run(
+      `update board_items b set state = 'work', action = $2, waiting_on = $3, updated = now()
+       where b.id = $1 and b.state = 'you' and not ${HAS_OPEN_ASK}
+         and not exists (select 1 from board_approval_requests r where r.item_id = b.id and r.status = 'open')
+       returning b.id`,
+      [request.item_id, DECISION_NOTES[decision === 'approve' ? 0 : 1], request.created_by],
+    )
+    return { ...request, decision, approvalId: approval.id, isMovedToWork: moved.length > 0 }
+  })
 }
 
 export const useApproval = async (id) => {
