@@ -76,13 +76,18 @@ export const getItem = async (id) => {
 }
 
 
-const nextId = async (parentId) => {
+const ID_LOCK = 'board_items next id'
+const nextId = async (run, parentId) => {
+  await run('select pg_advisory_xact_lock(hashtext($1))', [ID_LOCK])
   if (parentId) {
-    const [row] = await query(
-      `select count(*)::int + 1 as n from board_items where id like $1 || '.%'`, [parentId])
+    const [row] = await run(
+      `select coalesce(max(substring(id from length($1) + 2)::int), 0) + 1 as n from board_items
+       where left(id, length($1) + 1) = $1 || '.' and substring(id from length($1) + 2) ~ '^[0-9]+$'`,
+      [parentId],
+    )
     return `${parentId}.${row.n}`
   }
-  const [row] = await query(`select coalesce(max(substring(id from '^M([0-9]+)$')::int), 0) + 1 as n from board_items`)
+  const [row] = await run(`select coalesce(max(substring(id from '^M([0-9]+)$')::int), 0) + 1 as n from board_items`)
   return `M${row.n}`
 }
 
@@ -101,13 +106,16 @@ export const createItem = async ({ title, why, ask, parentId, author }) => {
   if (author !== CONFIG.owner) checkLength('title', title)
   const parent = parentId ? (await getItem(parentId))?.item : null
   if (parentId && !parent) throw new InputError(`No task ${parentId}`)
-  const id = await nextId(parentId)
   const context = parent ? `Split from ${parent.id} by ${author}` : `Created on the board by ${author}`
-  await query(
-    `insert into board_items (id, state, priority, area, title, why, ask, context, holder, parent_id, created_by, position)
-     values ($1, 'work', $2, $3, $4, $5, $6, $7, $8, $9, $10, (select coalesce(max(position), -1) + 1 from board_items))`,
-    [id, parent?.priority ?? null, parent?.area ?? 'Inbox', title.trim(), why?.trim() || null, ask?.trim() || null, context, parent?.holder ?? null, parent?.id ?? null, author],
-  )
+  const id = await inTransaction(async (run) => {
+    const newId = await nextId(run, parentId)
+    await run(
+      `insert into board_items (id, state, priority, area, title, why, ask, context, holder, parent_id, created_by, position)
+       values ($1, 'work', $2, $3, $4, $5, $6, $7, $8, $9, $10, (select coalesce(max(position), -1) + 1 from board_items))`,
+      [newId, parent?.priority ?? null, parent?.area ?? 'Inbox', title.trim(), why?.trim() || null, ask?.trim() || null, context, parent?.holder ?? null, parent?.id ?? null, author],
+    )
+    return newId
+  })
   return (await getItem(id)).item
 }
 
