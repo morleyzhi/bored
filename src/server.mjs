@@ -18,6 +18,11 @@ const FILES = Object.fromEntries(['app.js', 'components.js', 'gallery.js', 'styl
 FILES['/'] = 'index.html'
 FILES['/components'] = 'components.html'
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css' }
+const PAGE_HEADERS = {
+  'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'x-frame-options': 'DENY',
+  'x-content-type-options': 'nosniff',
+}
 
 const send = (res, status, body) => {
   res.writeHead(status, { 'content-type': 'application/json' })
@@ -104,7 +109,7 @@ const handle = async (req, res) => {
   const path = new URL(req.url, `http://${HOST}`).pathname
   if (req.method === 'GET' && FILES[path]) {
     const file = FILES[path]
-    res.writeHead(200, { 'content-type': TYPES[file.split('.').pop()] })
+    res.writeHead(200, { ...PAGE_HEADERS, 'content-type': TYPES[file.split('.').pop()] })
     return res.end(await readFile(join(PUBLIC, file)))
   }
   if (req.method === 'GET' && path === '/api/events') return openEventStream(req, res)

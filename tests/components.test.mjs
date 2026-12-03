@@ -1,0 +1,22 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import vm from 'node:vm'
+
+const storage = new Map()
+const context = vm.createContext({ URL, localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) } })
+vm.runInContext(`${readFileSync(join(import.meta.dirname, '..', 'public', 'components.js'), 'utf8')}\nglobalThis.exported = { Link, Markdown }`, context)
+const { Link } = context.exported
+
+test('Link renders a javascript: URL as plain text', () => {
+  assert.equal(Link('javascript:alert(document.cookie)', 'Open'), 'Open')
+})
+
+test('Link renders a data: URL as plain text', () => {
+  assert.equal(Link('data:text/html,<script>alert(1)</script>', 'Open'), 'Open')
+})
+
+test('Link keeps an https URL as a link', () => {
+  assert.match(Link('https://example.com/a?b=1', 'Example'), /^<a href="https:\/\/example.com\/a\?b=1" target="_blank"/)
+})

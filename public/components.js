@@ -1,7 +1,9 @@
 const esc = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 const SETTINGS = { owner: 'owner', prUrl: '' }
 const LINK_PATTERN = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"']*[^\s<>"'.,;:!?)\]])|(?<![\w&/#])#(\d{4,})\b/g
-const Link = (href, text) => `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`
+const WEB_PROTOCOLS = ['http:', 'https:']
+const isWebUrl = (href) => URL.canParse(href) && WEB_PROTOCOLS.includes(new URL(href).protocol)
+const Link = (href, text) => (isWebUrl(href) ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>` : esc(text))
 const linkify = (text) => {
   const source = String(text ?? '')
   let html = ''

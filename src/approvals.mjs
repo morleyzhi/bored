@@ -13,9 +13,9 @@ export class ForbiddenError extends Error {}
 export class ConflictError extends Error {}
 
 export const checkRequest = ({ action, target }) => {
-  const rule = ALLOWED[action]
+  const rule = Object.hasOwn(ALLOWED, action) ? ALLOWED[action] : null
   if (!rule) throw new InputError(`"${action}" is not an approvable action. Allowed: ${Object.keys(ALLOWED).join(', ')}`)
-  if (!new RegExp(rule.target).test(target ?? '')) throw new InputError(`The target for ${action} must look like ${rule.example}`)
+  if (typeof target !== 'string' || !new RegExp(rule.target).test(target)) throw new InputError(`The target for ${action} must look like ${rule.example}`)
   return { action, target }
 }
 
@@ -81,15 +81,18 @@ export const decide = async ({ requestId, decision, pairingId }) => {
 }
 
 export const useApproval = async (id) => {
+  const used = await query(
+    `update board_approvals a set used_at = now() from board_pairings p
+     where a.id = $1 and a.pairing_id = p.id and a.decision = 'approve' and a.used_at is null and p.revoked_at is null returning a.id`,
+    [id],
+  )
   const [approval] = await query(
     `select a.id, a.decision, a.action, a.target, a.created, a.pairing_id, a.used_at, r.item_id, r.created_by, p.revoked_at
      from board_approvals a join board_approval_requests r on r.id = a.request_id join board_pairings p on p.id = a.pairing_id where a.id = $1`,
     [id],
   )
   if (!approval) return null
-  const isUsable = approval.decision === 'approve' && !approval.used_at && !approval.revoked_at
-  if (isUsable) await query('update board_approvals set used_at = now() where id = $1 and used_at is null', [id])
-  return { ...approval, isUsable }
+  return { ...approval, isUsable: used.length > 0 }
 }
 
 export const listPairings = () => query('select id, created, revoked_at, user_agent from board_pairings order by id')

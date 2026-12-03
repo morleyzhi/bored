@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import pg from 'pg'
+import { useApproval } from '../src/approvals.mjs'
+import { pool } from '../src/db.mjs'
 
 const BASE = process.env.BORED_TEST_URL
 const DATABASE_URL = process.env.BORED_DATABASE_URL ?? ''
@@ -40,10 +42,17 @@ before(async () => {
 after(async () => {
   await setEnabled(wasEnabled)
   await db.end()
+  await pool.end()
 })
 
 test('board-reply rejects an action that is not in approvals.json', () => {
   const result = run('board-reply', ['--approve', 'merge_pr', '--target', 'app#1@abcdef1', itemId, 'x', '--as', 'test-agent'])
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /not an approvable action/)
+})
+
+test('board-reply rejects an action inherited from Object.prototype', () => {
+  const result = run('board-reply', ['--approve', 'toString', '--target', 'anything at all', itemId, 'x', '--as', 'test-agent'])
   assert.equal(result.status, 1)
   assert.match(result.stderr, /not an approvable action/)
 })
@@ -174,4 +183,19 @@ test('a later --ask brings a decided task back to Needs you without the waiting 
   await post(`/approvals/${requestOn(taskId)}`, { decision: 'approve' }, { origin: ORIGIN, cookie })
   run('board-reply', ['--ask', '--action', 'Post the second review too?', taskId, 'Posted.', '--as', 'test-agent'])
   assert.deepEqual(await taskRow(taskId), { state: 'you', action: 'Post the second review too?', waiting_on: null })
+})
+
+test('concurrent checks use an approval once', async () => {
+  await setEnabled(true)
+  const cookie = await pairCookie()
+  const res = await post(`/approvals/${newRequest()}`, { decision: 'approve' }, { origin: ORIGIN, cookie })
+  const { approvalId } = await res.json()
+  const results = await Promise.all(Array.from({ length: 8 }, () => useApproval(approvalId)))
+  assert.equal(results.filter((result) => result.isUsable).length, 1)
+})
+
+test('pages forbid framing and scripts from other origins', async () => {
+  const policy = (await fetch(`${BASE}/`)).headers.get('content-security-policy') ?? ''
+  assert.match(policy, /frame-ancestors 'none'/)
+  assert.match(policy, /script-src 'self'/)
 })
