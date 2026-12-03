@@ -4,23 +4,24 @@ const LINK_PATTERN = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"
 const WEB_PROTOCOLS = ['http:', 'https:']
 const isWebUrl = (href) => URL.canParse(href) && WEB_PROTOCOLS.includes(new URL(href).protocol)
 const Link = (href, text) => (isWebUrl(href) ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>` : esc(text))
-const linkify = (text) => {
+const linkify = (text, { formatText = esc } = {}) => {
   const source = String(text ?? '')
   let html = ''
   let last = 0
   for (const match of source.matchAll(LINK_PATTERN)) {
     const [whole, label, labelUrl, bareUrl, pull] = match
-    html += esc(source.slice(last, match.index))
+    html += formatText(source.slice(last, match.index))
     if (label) html += Link(labelUrl, label)
     else if (bareUrl) html += Link(bareUrl, bareUrl)
     else if (SETTINGS.prUrl) html += Link(`${SETTINGS.prUrl}${pull}`, `#${pull}`)
     else html += esc(whole)
     last = match.index + whole.length
   }
-  return html + esc(source.slice(last))
+  return html + formatText(source.slice(last))
 }
+const formatBold = (text) => esc(text).replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>')
 const inlineMarkdown = (text) => text.split(/(`[^`\n]+`)/)
-  .map((part, index) => (index % 2 ? `<code class="c-code">${esc(part.slice(1, -1))}</code>` : linkify(part).replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>')))
+  .map((part, index) => (index % 2 ? `<code class="c-code">${esc(part.slice(1, -1))}</code>` : linkify(part, { formatText: formatBold })))
   .join('')
 const LIST_ITEM = /^\s*(?:[-*]|(\d+)[.)])\s+(.*)$/
 const FENCE = /^\s*```\s*([\w-]*)\s*$/

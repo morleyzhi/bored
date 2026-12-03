@@ -20,3 +20,7 @@ test('Link renders a data: URL as plain text', () => {
 test('Link keeps an https URL as a link', () => {
   assert.match(Link('https://example.com/a?b=1', 'Example'), /^<a href="https:\/\/example.com\/a\?b=1" target="_blank"/)
 })
+
+test('bold markers inside a URL leave the link intact', () => {
+  assert.match(context.exported.Markdown('See https://example.com/a**b**c'), /href="https:\/\/example.com\/a\*\*b\*\*c"/)
+})
