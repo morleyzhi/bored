@@ -36,9 +36,14 @@ const readJson = async (req) => {
   return text ? JSON.parse(text) : {}
 }
 
-const ALLOWED_ORIGINS = [`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`]
+const ALLOWED_HOSTS = [`127.0.0.1:${PORT}`, `localhost:${PORT}`]
+const ALLOWED_ORIGINS = ALLOWED_HOSTS.map((host) => `http://${host}`)
+const READ_METHODS = ['GET', 'HEAD']
+const checkHost = (req) => {
+  if (!ALLOWED_HOSTS.includes(req.headers.host)) throw new ForbiddenError(`Open the board at http://${HOST}:${PORT}`)
+}
 const checkOrigin = (req) => {
-  if (!ALLOWED_ORIGINS.includes(req.headers.origin)) throw new ForbiddenError('Approvals only come from the board page')
+  if (!ALLOWED_ORIGINS.includes(req.headers.origin)) throw new ForbiddenError('Changes only come from the board page')
 }
 
 const approvalState = async (req) => ({ isEnabled: await isEnabled(), isPaired: Boolean(await pairingFromCookie(req.headers.cookie)) })
@@ -106,6 +111,8 @@ const routes = [
 ]
 
 const handle = async (req, res) => {
+  checkHost(req)
+  if (!READ_METHODS.includes(req.method)) checkOrigin(req)
   const path = new URL(req.url, `http://${HOST}`).pathname
   if (req.method === 'GET' && FILES[path]) {
     const file = FILES[path]

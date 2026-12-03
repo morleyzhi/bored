@@ -16,8 +16,10 @@ let itemId
 let wasEnabled
 
 const run = (name, args) => spawnSync(join(BIN, name), args, { encoding: 'utf8', env: process.env })
-const post = (path, body, headers = {}) =>
-  fetch(`${BASE}/api${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
+const post = (path, body, headers = {}) => {
+  const sent = Object.entries({ origin: ORIGIN, 'content-type': 'application/json', ...headers }).filter(([, value]) => value !== undefined)
+  return fetch(`${BASE}/api${path}`, { method: 'POST', headers: Object.fromEntries(sent), body: JSON.stringify(body) })
+}
 const setEnabled = (isOn) => db.query("update board_config set value = $1 where key = 'approvals_enabled'", [JSON.stringify(isOn)])
 const approvalCount = async () => (await db.query('select count(*)::int as n from board_approvals')).rows[0].n
 const requestFor = (out) => Number(out.match(/approval request (\d+)/)[1])
@@ -100,7 +102,7 @@ test('a paired cookie from another origin or with no origin gets 403', async () 
   const cookie = await pairCookie()
   const id = newRequest()
   assert.equal((await post(`/approvals/${id}`, { decision: 'approve' }, { origin: 'http://evil.example', cookie })).status, 403)
-  assert.equal((await post(`/approvals/${id}`, { decision: 'approve' }, { cookie })).status, 403)
+  assert.equal((await post(`/approvals/${id}`, { decision: 'approve' }, { origin: undefined, cookie })).status, 403)
 })
 
 test('a pairing code works once', async () => {
