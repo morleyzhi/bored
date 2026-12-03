@@ -214,11 +214,20 @@ export const getComment = async (id) => {
 export const queueAlert = (itemId, message) =>
   query('insert into board_alerts (item_id, message) values ($1, $2)', [itemId, message])
 
-export const pendingAlerts = () =>
-  query('select id, item_id, message from board_alerts where delivered_at is null and attempts < 5 order by id limit 20')
+export const claimAlert = async ({ leaseMs }) => {
+  const [alert] = await query(
+    `update board_alerts set retry_at = now() + make_interval(secs => $1::float / 1000)
+     where id = (select id from board_alerts where delivered_at is null and attempts < 5 and (retry_at is null or retry_at <= now())
+                 order by id limit 1 for update skip locked)
+     returning id, item_id, message`,
+    [leaseMs],
+  )
+  return alert ?? null
+}
 
-export const markAlert = ({ id, error }) =>
+export const markAlert = ({ id, error, retryMs }) =>
   query(
-    `update board_alerts set attempts = attempts + 1, last_error = $2, delivered_at = case when $2::text is null then now() end where id = $1`,
-    [id, error ?? null],
+    `update board_alerts set attempts = attempts + 1, last_error = $2, delivered_at = case when $2::text is null then now() end,
+       retry_at = now() + make_interval(secs => $3::float / 1000) where id = $1`,
+    [id, error ?? null, retryMs],
   )

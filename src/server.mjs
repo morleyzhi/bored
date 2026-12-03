@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
 import { join } from 'node:path'
-import { alertAgents, deliverPending, relayToAgents } from './alerts.mjs'
+import { alertAgents, deliverPending, relayToAgents, waitForDeliveryThenExit } from './alerts.mjs'
 import { CONFIG } from './config.mjs'
 import { COOKIE, ConflictError, decide, ForbiddenError, isEnabled, pairingFromCookie, redeemPairCode, requestsForItem } from './approvals.mjs'
 import { listenForChanges, markRendered, openEventStream } from './events.mjs'
@@ -143,3 +143,4 @@ createServer((req, res) =>
 ).listen(PORT, HOST, () => console.log(`Bored on http://${HOST}:${PORT}`))
 deliverPending()
 listenForChanges()
+process.on('SIGTERM', waitForDeliveryThenExit)

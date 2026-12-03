@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
-import { markAlert, pendingAlerts, queueAlert } from './db.mjs'
+import { claimAlert, markAlert, queueAlert } from './db.mjs'
 import { LIMITS } from './limits.mjs'
 
 import { CONFIG, ROOT } from './config.mjs'
@@ -9,12 +9,22 @@ export const IS_LOG_ONLY = CONFIG.isLogOnly
 const BIN = join(ROOT, 'bin')
 const REPLY = join(BIN, 'board-reply')
 const RETRY_MS = 60 * 1000
+const ignoreClosedPipe = () => {}
+const RELAY_TIMEOUT_MS = 2 * 60 * 1000
+const LEASE_MS = RELAY_TIMEOUT_MS + RETRY_MS
+const STOP_WAIT_MS = 15 * 1000
 
-const relay = (forwarded) =>
+export const relay = (forwarded, { timeoutMs = RELAY_TIMEOUT_MS } = {}) =>
   new Promise((done) => {
-    const child = spawn('/bin/sh', ['-c', CONFIG.relayCommand], { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawn('/bin/sh', ['-c', CONFIG.relayCommand], { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
+    child.stdin.on('error', ignoreClosedPipe)
     child.stdin.end(forwarded)
     let output = ''
+    const timer = setTimeout(() => {
+      process.kill(-child.pid, 'SIGKILL')
+      done({ code: -1, output: `killed after ${timeoutMs} ms` })
+    }, timeoutMs)
+    child.on('close', () => clearTimeout(timer))
     child.stdout.on('data', (chunk) => (output += chunk))
     child.stderr.on('data', (chunk) => (output += chunk))
     child.on('error', (error) => done({ code: -1, output: error.message }))
@@ -24,20 +34,36 @@ const relay = (forwarded) =>
 const deliver = async ({ id, item_id, message }) => {
   const { code, output } = await relay(message)
   console.log(new Date().toISOString(), `alert ${id} item ${item_id} relay exit ${code}`, output)
-  return markAlert({ id, error: code === 0 ? null : `exit ${code}: ${output}` })
+  return markAlert({ id, error: code === 0 ? null : `exit ${code}: ${output}`, retryMs: RETRY_MS })
 }
 
-let isDelivering = false
-export const deliverPending = async () => {
-  if (isDelivering || IS_LOG_ONLY) return
-  isDelivering = true
+let delivering = null
+let isStopping = false
+const deliverAll = async () => {
   try {
-    for (const alert of await pendingAlerts()) await deliver(alert)
+    for (let alert = await claimAlert({ leaseMs: LEASE_MS }); alert && !isStopping; alert = await claimAlert({ leaseMs: LEASE_MS })) await deliver(alert)
   } catch (error) {
     console.error('alert delivery failed:', error.message)
-  } finally {
-    isDelivering = false
   }
+}
+let isRequested = false
+const deliverWhileRequested = async () => {
+  while (isRequested && !isStopping) {
+    isRequested = false
+    await deliverAll()
+  }
+}
+export const deliverPending = () => {
+  if (IS_LOG_ONLY || isStopping) return Promise.resolve()
+  isRequested = true
+  delivering ??= deliverWhileRequested().finally(() => (delivering = null))
+  return delivering
+}
+
+export const waitForDeliveryThenExit = async () => {
+  isStopping = true
+  await Promise.race([delivering, new Promise((done) => setTimeout(done, STOP_WAIT_MS))])
+  process.exit(0)
 }
 
 setInterval(deliverPending, RETRY_MS).unref()
