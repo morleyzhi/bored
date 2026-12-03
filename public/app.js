@@ -262,7 +262,7 @@ const keepDecisionRowInPlace = () => {
 
 const COPIED_MS = 1500
 const copyText = async (button) => {
-  const input = button.closest('.c-copy').querySelector('input')
+  const input = button.closest('.c-copy').querySelector('.c-copy__input')
   try {
     await navigator.clipboard.writeText(input.value)
   } catch {

@@ -169,3 +169,14 @@ test('an expanded ask stays expanded when an agent reply re-renders the task', a
   assert.equal(await page.locator(`${askBox} [data-more-toggle]`).first().textContent(), 'Show less')
   await page.close()
 })
+
+test('Copy on a multi-line copy block copies its newlines', async () => {
+  const taskId = await newTask('Copy block test')
+  run('board-reply', [taskId, 'Paste this:\n\n```copy\nfirst line\nsecond line\n```', '--as', 'test-agent'])
+  const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] })
+  const page = await context.newPage()
+  await page.goto(`${BASE}/#${taskId}`, { waitUntil: 'networkidle' })
+  await page.click('[data-copy]')
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'first line\nsecond line')
+  await context.close()
+})

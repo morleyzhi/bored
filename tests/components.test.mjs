@@ -28,3 +28,12 @@ test('bold markers inside a URL leave the link intact', () => {
 test('Avatar renders an empty author without throwing', () => {
   assert.match(context.exported.Avatar(''), /c-avatar--agent/)
 })
+
+test('a copy block with several lines renders as a multi-line field that keeps its newlines', () => {
+  const html = context.exported.Markdown('```copy\nfirst line\nsecond line\n```')
+  assert.match(html, /<textarea[^>]*c-copy__input[^>]*rows="2"[^>]*>first line\nsecond line<\/textarea>/)
+})
+
+test('a one-line copy block stays a single-line field', () => {
+  assert.match(context.exported.Markdown('```copy\nonly line\n```'), /<input class="c-input c-copy__input" readonly aria-label="Text to paste" value="only line">/)
+})

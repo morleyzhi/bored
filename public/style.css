@@ -191,6 +191,8 @@ select.c-input { width: auto; padding: 1px var(--space-1); font-size: var(--text
 .c-copy { display: flex; gap: var(--space-2); align-items: center; }
 .c-copy .c-button { flex: none; white-space: nowrap; min-width: 76px; }
 .c-copy__input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--text-s); }
+.c-copy:has(.c-copy__input--multi) { align-items: flex-start; }
+.c-copy__input--multi { resize: vertical; white-space: pre; overflow-x: auto; line-height: 1.5; }
 .c-message__status { font-size: var(--text-s); color: var(--color-quiet); }
 .c-message__status--failed { color: var(--color-danger); }
 .c-message__status .c-button { padding: 0 8px; margin-left: var(--space-1); }

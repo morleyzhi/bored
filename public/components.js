@@ -27,7 +27,14 @@ const LIST_ITEM = /^\s*(?:[-*]|(\d+)[.)])\s+(.*)$/
 const FENCE = /^\s*```\s*([\w-]*)\s*$/
 const HEADING = /^#{1,6}\s+(.*)$/
 const isBlockStart = (line) => LIST_ITEM.test(line) || FENCE.test(line) || HEADING.test(line)
-const CopyField = (text) => `<div class="c-copy"><input class="c-input c-copy__input" readonly aria-label="Text to paste" value="${esc(text)}">${Button({ label: 'Copy', 'data-copy': true })}</div>`
+const MAX_COPY_ROWS = 12
+const CopyField = (text) => {
+  const lines = text.split('\n')
+  const field = lines.length > 1
+    ? `<textarea class="c-input c-copy__input c-copy__input--multi" readonly aria-label="Text to paste" rows="${Math.min(lines.length, MAX_COPY_ROWS)}">${esc(text)}</textarea>`
+    : `<input class="c-input c-copy__input" readonly aria-label="Text to paste" value="${esc(text)}">`
+  return `<div class="c-copy">${field}${Button({ label: 'Copy', 'data-copy': true })}</div>`
+}
 const Markdown = (source) => {
   const lines = String(source ?? '').replace(/\r\n/g, '\n').split('\n')
   const blocks = []
@@ -41,7 +48,7 @@ const Markdown = (source) => {
       const body = []
       for (index += 1; index < lines.length && !FENCE.test(lines[index]); index += 1) body.push(lines[index])
       index += 1
-      blocks.push(fence[1] === 'copy' ? CopyField(body.join(' ').trim()) : `<pre class="c-pre"><code>${esc(body.join('\n'))}</code></pre>`)
+      blocks.push(fence[1] === 'copy' ? CopyField(body.join('\n').trim()) : `<pre class="c-pre"><code>${esc(body.join('\n'))}</code></pre>`)
     } else if (item) {
       const isOrdered = Boolean(item[1])
       const items = []
