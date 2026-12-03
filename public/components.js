@@ -206,11 +206,16 @@ const GROUP_MS = 10 * 60 * 1000
 const Avatar = (author) => `<span class="c-avatar c-avatar--${author === SETTINGS.owner ? 'person' : 'agent'}" aria-hidden="true">${esc(author.charAt(0).toUpperCase())}</span>`
 const messageStatus = (comment) => (comment.status ? `<span class="c-message__status c-message__status--${comment.status}">${STATUS_TEXT[comment.status]}${comment.status === 'failed' ? ` ${Button({ label: 'Retry', 'data-retry': comment.localId })}` : ''}</span>` : '')
 
+const MessageBody = (comment) => {
+  const body = `<div class="c-message__body">${Markdown(comment.body)}</div>`
+  return comment.author === SETTINGS.owner ? ShowMore(body, `comment:${comment.id ?? comment.localId}`) : body
+}
+
 const Comment = (comment, { isContinued = false } = {}) => `<div class="c-message ${isContinued ? 'c-message--continued' : ''} ${comment.status ? `c-message--${comment.status}` : ''}" ${attrs({ 'data-local': comment.localId })}>
   <div class="c-message__gutter">${isContinued ? '' : Avatar(comment.author)}</div>
   <div class="c-message__main">
     ${isContinued ? '' : `<div class="c-message__header"><span class="c-message__author">${esc(comment.author)}</span>${comment.status ? '' : Time(comment.created)}</div>`}
-    ${comment.body ? ShowMore(`<div class="c-message__body">${Markdown(comment.body)}</div>`, `comment:${comment.id ?? comment.localId}`) : ''}${Images(comment.images)}${messageStatus(comment)}
+    ${comment.body ? MessageBody(comment) : ''}${Images(comment.images)}${messageStatus(comment)}
   </div></div>`
 
 const isSameGroup = (previous, comment) => previous && previous.author === comment.author && !previous.status && new Date(comment.created) - new Date(previous.created) < GROUP_MS
@@ -247,4 +252,19 @@ const IconButton = ({ icon, label, ...rest }) => `<button class="c-icon-button" 
 const CLOSE_ICON = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>'
 
 const Panel = ({ header, body, footer }) => `${HeaderRow({ tag: 'header', isBar: true, lead: header, trail: IconButton({ icon: CLOSE_ICON, label: 'Close', 'data-close': true }) })}
-  <div class="c-panel__body c-scroll">${body}</div><div class="c-panel__footer">${footer}</div>`
+  <div class="c-panel__scrollarea">${JumpPill({ end: 'top', label: 'Jump to top' })}<div class="c-panel__body c-scroll">${body}</div>${JumpPill({ end: 'bottom', label: 'Jump to latest' })}</div><div class="c-panel__footer">${footer}</div>`
+
+const JUMP_ARROWS = { top: 'M6 10V2M2.5 5.5L6 2l3.5 3.5', bottom: 'M6 2v8M2.5 6.5L6 10l3.5-3.5' }
+const JumpPill = ({ end, label }) => `<button class="c-jump c-jump--${end}" type="button" data-jump="${end}" hidden><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="${JUMP_ARROWS[end]}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>${esc(label)}</button>`
+const JUMP_SHOW_PX = 300
+const updateJumpPills = (scroller) => {
+  const area = scroller?.closest('.c-panel__scrollarea')
+  if (!area) return
+  const fromBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
+  area.querySelector('[data-jump="top"]').hidden = scroller.scrollTop < JUMP_SHOW_PX
+  area.querySelector('[data-jump="bottom"]').hidden = fromBottom < JUMP_SHOW_PX
+}
+const jumpTo = (button) => {
+  const scroller = button.closest('.c-panel__scrollarea').querySelector('.c-scroll')
+  scroller.scrollTo({ top: button.dataset.jump === 'top' ? 0 : scroller.scrollHeight, behavior: 'smooth' })
+}

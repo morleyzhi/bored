@@ -6,7 +6,7 @@ import vm from 'node:vm'
 
 const storage = new Map()
 const context = vm.createContext({ URL, localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) } })
-vm.runInContext(`${readFileSync(join(import.meta.dirname, '..', 'public', 'components.js'), 'utf8')}\nglobalThis.exported = { Avatar, Link, Markdown, TaskCard }`, context)
+vm.runInContext(`${readFileSync(join(import.meta.dirname, '..', 'public', 'components.js'), 'utf8')}\nglobalThis.exported = { Avatar, Comment, Link, Markdown, TaskCard }`, context)
 const { Link } = context.exported
 
 test('Link renders a javascript: URL as plain text', () => {
@@ -54,4 +54,14 @@ test('cards show impact as an icon with 1 to 3 filled bars, labeled with the lev
 test('a card with no priority or impact shows neither', () => {
   assert.equal(cardTrail({}), '')
   assert.doesNotMatch(card({}), /c-impact|>P\d/)
+})
+
+const LONG_BODY = Array.from({ length: 30 }, (_, index) => `Line ${index + 1}`).join('\n')
+
+test('an agent reply renders in full, with no Show more', () => {
+  assert.doesNotMatch(context.exported.Comment({ id: 1, author: 'test-agent', body: LONG_BODY, created: new Date().toISOString() }), /c-more/)
+})
+
+test('a long message from the owner keeps Show more', () => {
+  assert.match(context.exported.Comment({ id: 2, author: 'owner', body: LONG_BODY, created: new Date().toISOString() }), /c-more/)
 })

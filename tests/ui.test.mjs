@@ -216,3 +216,44 @@ test('approving a request updates the panel in place without rebuilding it', asy
   assert.equal(await page.inputValue('[data-edit="state"]').catch(() => page.evaluate(() => document.querySelector('[data-edit="state"]').value)), 'work')
   await page.close()
 })
+
+const openLongThread = async () => {
+  const taskId = await newTask('Long thread test')
+  for (let index = 1; index <= 30; index += 1) await db.query("insert into board_comments (item_id, author, body) values ($1, 'test-agent', $2)", [taskId, `Message ${index}\nwith a second line`])
+  const page = await browser.newPage({ viewport: { width: 1400, height: 800 } })
+  await page.goto(`${BASE}/#${taskId}`, { waitUntil: 'networkidle' })
+  await page.waitForSelector('text=Message 30')
+  await page.waitForTimeout(300)
+  const distanceFromBottom = () => page.evaluate(() => { const body = document.querySelector('.c-panel__body'); return body.scrollHeight - body.scrollTop - body.clientHeight })
+  const scrollTop = () => page.evaluate(() => document.querySelector('.c-panel__body').scrollTop)
+  return { page, distanceFromBottom, scrollTop }
+}
+
+test('opening a task scrolls its conversation to the latest message', async () => {
+  const { page, distanceFromBottom } = await openLongThread()
+  assert.ok(await distanceFromBottom() < 2)
+  await page.close()
+})
+
+test('Jump to top shows away from the top and scrolls there', async () => {
+  const { page, scrollTop } = await openLongThread()
+  assert.ok(await page.isVisible('[data-jump="top"]'))
+  assert.ok(await page.isHidden('[data-jump="bottom"]'))
+  await page.click('[data-jump="top"]')
+  await page.waitForTimeout(1200)
+  assert.equal(await scrollTop(), 0)
+  assert.ok(await page.isHidden('[data-jump="top"]'))
+  await page.close()
+})
+
+test('Jump to latest shows away from the bottom and scrolls there', async () => {
+  const { page, distanceFromBottom } = await openLongThread()
+  await page.evaluate(() => { document.querySelector('.c-panel__body').scrollTop = 0 })
+  await page.waitForTimeout(200)
+  assert.ok(await page.isVisible('[data-jump="bottom"]'))
+  await page.click('[data-jump="bottom"]')
+  await page.waitForTimeout(1200)
+  assert.ok(await distanceFromBottom() < 2)
+  assert.ok(await page.isHidden('[data-jump="bottom"]'))
+  await page.close()
+})

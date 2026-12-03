@@ -140,6 +140,11 @@ select.c-input { width: auto; padding: 1px var(--space-1); font-size: var(--text
 .c-icon-button { display: inline-grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 50%; background: none; color: var(--color-quiet); cursor: pointer; transition: background-color .12s, color .12s; }
 .c-icon-button:hover { background: var(--color-surface); color: var(--color-ink); }
 .c-icon-button:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.c-panel__scrollarea { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.c-jump { position: absolute; left: 50%; transform: translateX(-50%); z-index: 2; display: inline-flex; align-items: center; gap: var(--space-1); padding: 4px 12px; border: none; border-radius: 999px; background: var(--color-link); color: #fff; font: inherit; font-size: var(--text-s); font-weight: 600; text-shadow: none; box-shadow: 0 2px 6px rgba(0, 0, 0, .18); cursor: pointer; }
+.c-jump[hidden] { display: none; }
+.c-jump--top { top: var(--space-2); }
+.c-jump--bottom { bottom: var(--space-2); }
 .c-panel__body { flex: 1; min-height: 0; padding: var(--space-3) var(--space-4) var(--space-4); display: grid; gap: var(--space-3); align-content: start; }
 .c-panel__footer { border-top: 1px solid var(--color-rule); padding: var(--space-3) var(--space-4); }
 .c-composer { flex: 1; display: flex; align-items: flex-end; gap: var(--space-2); }

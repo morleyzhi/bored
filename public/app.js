@@ -258,9 +258,10 @@ const renderDetail = async (id, { scrollToLatest = false, keepFocus = false } = 
     footer: ErrorText('detailError') + Composer({ id: 'commentForm', name: 'body', placeholder: 'Message the agent. Enter sends, Shift+Enter adds a line.', label: 'Send', draftKey: item.id }) }))
   $('#detail').hidden = false
   fitShowMore($('#detail'))
-  if (unreadDot || scrollToLatest) scrollThread()
+  if (unreadDot || scrollToLatest || keptScroll === undefined) scrollThread()
   else if (keptScroll !== undefined) $('.c-panel__body').scrollTop = keptScroll
   keepDecisionRowInPlace()
+  updateJumpPills($('.c-panel__body'))
   mountComposer($('#commentForm'), (body, images) => {
     const localId = `local-${Date.now()}`
     const imageIds = images.map((image) => image.id)
@@ -366,6 +367,7 @@ document.addEventListener('click', (event) => {
     Notification.requestPermission()
   }
   const target = event.target
+  if (target.closest('[data-jump]')) return jumpTo(target.closest('[data-jump]'))
   if (target.dataset.moreToggle !== undefined) return toggleMore(target)
   if (target.dataset.decide) return decideRequest(target)
   if (target.dataset.copy !== undefined) return copyText(target)
@@ -423,6 +425,7 @@ document.addEventListener('input', (event) => {
 document.addEventListener('dragover', (event) => event.preventDefault())
 document.addEventListener('drop', (event) => event.preventDefault())
 window.addEventListener('hashchange', route)
+document.addEventListener('scroll', (event) => updateJumpPills(event.target.closest?.('.c-panel__body')), true)
 window.addEventListener('focus', refresh)
 setInterval(refresh, 30000)
 const reportRendered = (commentId) => api('/rendered', { method: 'POST', body: { commentId } }).catch(ignore)
