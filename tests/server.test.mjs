@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { request } from 'node:http'
+import { spawnSync } from 'node:child_process'
+import { join } from 'node:path'
 
 const BASE = process.env.BORED_TEST_URL
 if (!BASE) throw new Error('Run the tests with scripts/test.sh')
@@ -35,4 +37,31 @@ test('a change from another origin gets 403', async () => {
 test('a change with no origin gets 403', async () => {
   const headers = { 'content-type': 'application/json' }
   assert.equal((await send({ ...NEW_TASK, headers, chunks: json({ ask: 'x' }) })).status, 403)
+})
+
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+const uploadPng = async () => JSON.parse((await send({ method: 'POST', path: '/api/images', headers: { 'content-type': 'image/png', origin: BASE }, chunks: [PNG] })).body).id
+
+test('images are served with nosniff and a policy that runs nothing', async () => {
+  const { headers } = await send({ path: `/api/images/${await uploadPng()}` })
+  assert.equal(headers['x-content-type-options'], 'nosniff')
+  assert.match(headers['content-security-policy'] ?? '', /default-src 'none'/)
+})
+
+test('a JSON body over the limit gets 413', async () => {
+  const { status } = await send({ ...NEW_TASK, chunks: json({ ask: 'x'.repeat(6 * 1024 * 1024) }) })
+  assert.equal(status, 413)
+})
+
+test('board-split refuses to write as the owner', () => {
+  const result = spawnSync(join(import.meta.dirname, '..', 'bin', 'board-split'), ['M1', 'A subtask', '--as', 'owner'], { encoding: 'utf8', env: process.env })
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /--as owner is not allowed/)
+})
+
+test('a character split across two body chunks arrives whole', async () => {
+  const body = Buffer.from(JSON.stringify({ ask: 'Smile 😀 please' }))
+  const splitAt = body.indexOf(Buffer.from('😀')) + 2
+  const { body: response } = await send({ ...NEW_TASK, chunks: [body.subarray(0, splitAt), body.subarray(splitAt)] })
+  assert.equal(JSON.parse(response).ask, 'Smile 😀 please')
 })

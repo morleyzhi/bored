@@ -11,6 +11,7 @@ if (!parentId || !titles.length || !author) {
   process.exit(2)
 }
 try {
+  if (author === CONFIG.owner) throw new Error(`Agents split tasks as themselves: --as ${CONFIG.owner} is not allowed.`)
   for (const title of titles) {
     const child = await createItem({ title, parentId, author })
     console.log(`${child.id} ${child.title}`)

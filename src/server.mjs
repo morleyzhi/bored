@@ -7,7 +7,7 @@ import { CONFIG } from './config.mjs'
 import { COOKIE, ConflictError, cookieValue, decide, ForbiddenError, isEnabled, pairingFromCookie, redeemPairCode, requestsForItem } from './approvals.mjs'
 import { listenForChanges, markRendered, openEventStream } from './events.mjs'
 import { LIMITS } from './limits.mjs'
-import { readImage, saveImageFile } from './images.mjs'
+import { IMAGE_TYPES, readImage, saveImageFile } from './images.mjs'
 import { addComment, addImage, attachImages, createItem, getImage, getItem, InputError, listItems, migrate, updateItem } from './db.mjs'
 
 const PORT = CONFIG.port
@@ -29,10 +29,18 @@ const send = (res, status, body) => {
   res.end(JSON.stringify(body))
 }
 
+const MAX_JSON_BYTES = 5 * 1024 * 1024
+class TooLargeError extends Error {}
 const readJson = async (req) => {
   if (!req.headers['content-type']?.startsWith('application/json')) throw new InputError('Send JSON')
-  let text = ''
-  for await (const chunk of req) text += chunk
+  const chunks = []
+  let size = 0
+  for await (const chunk of req) {
+    size += chunk.length
+    if (size > MAX_JSON_BYTES) throw new TooLargeError(`Requests must be ${MAX_JSON_BYTES / 1024 / 1024} MB or smaller`)
+    chunks.push(chunk)
+  }
+  const text = Buffer.concat(chunks).toString('utf8')
   return text ? JSON.parse(text) : {}
 }
 
@@ -80,7 +88,8 @@ const imageList = (paths) => (paths.length ? `\nImages (one file path per line):
 const sendImage = async (res, id) => {
   const image = await getImage(id)
   if (!image) return send(res, 404, { error: 'No such image' })
-  res.writeHead(200, { 'content-type': image.type, 'cache-control': 'private, max-age=31536000, immutable' })
+  const type = IMAGE_TYPES.includes(image.type) ? image.type : 'application/octet-stream'
+  res.writeHead(200, { 'content-type': type, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'", 'cache-control': 'private, max-age=31536000, immutable' })
   createReadStream(image.path).on('error', () => res.end()).pipe(res)
 }
 
@@ -150,7 +159,7 @@ await migrate()
 createServer((req, res) =>
   handle(req, res).catch((error) => {
     const isInput = error instanceof InputError || error instanceof SyntaxError
-    const status = error instanceof ForbiddenError ? 403 : error instanceof ConflictError ? 409 : isInput ? 400 : 500
+    const status = error instanceof ForbiddenError ? 403 : error instanceof ConflictError ? 409 : error instanceof TooLargeError ? 413 : isInput ? 400 : 500
     if (status === 500) console.error(error)
     send(res, status, { error: error.message })
   }),
