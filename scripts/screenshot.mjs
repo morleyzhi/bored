@@ -17,7 +17,7 @@ const shoot = async ({ name, path, colorScheme = 'light', prepare, element }) =>
 }
 await shoot({ name: 'board', path: '/' })
 await shoot({ name: 'board-dark', path: '/', colorScheme: 'dark' })
-await shoot({ name: 'done-today', path: '/', prepare: (page) => page.click('[data-range=today]') })
+await shoot({ name: 'done-today', path: '/', prepare: async (page) => { await page.click('[data-toggle-done]'); await page.click('[data-range=today]') } })
 await shoot({ name: 'detail', path: `/#${detailId}` })
 await shoot({ name: 'detail-dark', path: `/#${detailId}`, colorScheme: 'dark' })
 await shoot({ name: 'card', path: '/', element: '.c-card--attention' })

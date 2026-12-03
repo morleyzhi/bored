@@ -1,4 +1,4 @@
-# Bored design principles
+# Design rules
 
 1. Remove what the layout already says: no page titles, filters, counts or labels for a state the card's look shows. The one exception is the thin group headers in rule 12.
 2. One visual system: every header is the shared HeaderRow, every list is the same row, and spacing and type come from the tokens in `public/style.css`.
@@ -6,7 +6,7 @@
 4. Color carries meaning only: orange means it needs the owner, red means an error, links are blue, and everything else is neutral gray.
 5. Controls appear where you act: cards are read-only, and editing happens in the panel.
 6. Inputs are always ready: the new-task input is the board's header, the panel's message box gets focus when the panel opens, and focus returns after sending.
-7. Familiar patterns: threads read like Slack, inputs look like modern chat boxes, and keyboard shortcuts follow chat apps (Enter sends, Shift+Enter adds a line, Escape closes).
+7. Familiar patterns: threads read like Slack, inputs look like the message box in a chat app, and keyboard shortcuts follow chat apps (Enter sends, Shift+Enter adds a line, Escape closes).
 8. Aligned structure: the board header and the panel header share one height, padding and separator, and one 1px line divides the columns.
 9. No decoration: no rounded boxes, drop shadows or double borders. Cards sit flush, and each card draws its own 1px box, overlapping its neighbors' by 1px, so every card has all four lines whatever sits next to it and no line is ever doubled.
 10. Hide what is empty: an unset priority, a missing field or an empty subtask list shows nothing.

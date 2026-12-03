@@ -2,5 +2,5 @@ node_modules
 logs/
 uploads/
 docs/*.png
-!docs/components.png
+!docs/detail.png
 .env

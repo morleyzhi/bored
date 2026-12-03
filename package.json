@@ -1,5 +1,6 @@
 {
   "name": "bored",
+  "description": "A task board for you and your coding agents, stored in Postgres.",
   "private": true,
   "type": "module",
   "engines": {

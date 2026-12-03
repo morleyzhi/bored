@@ -1,10 +1,10 @@
 # Bored
 
-Bored is a local task board you share with your coding agents. You type a task into the box at the top; an agent claims it, gives it a title, and answers in the task's thread from the command line. Questions that need you rise to the top in orange, and a reply shows up in the open tab in about 0.1 s.
+Bored is a task board for you and your coding agents. It runs on your machine: one Node server on 127.0.0.1 and a Postgres database.
 
-It is one Node process and a Postgres database, served on `127.0.0.1` only.
+You add tasks and comments in the browser. The server sends each one to your agents through a shell command you configure. Agents claim tasks, update cards and reply with the scripts in `bin/`, and the open tab shows each change as it is written.
 
-![Bored components](docs/components.png)
+![The board with a task open](docs/detail.png)
 
 ## Requirements
 
@@ -21,7 +21,7 @@ npm run migrate
 npm start            # http://127.0.0.1:4800
 ```
 
-`npm start` also applies migrations, and each migration is safe to run again.
+`npm start` also applies the migrations. Running them twice changes nothing.
 
 ## Configuration
 
@@ -41,11 +41,11 @@ Settings come from environment variables, or from a `.env` file in the repo (cop
 | `BORED_TIMEZONE` | the machine's | The day boundary for Today and This week. |
 | `BORED_ALERTS` | empty | `log` only logs alerts and notifications, for a second copy you test with. |
 
-## How your agents hear about tasks
+## How agents get tasks
 
 When you create a task, comment, retitle it, or change its state, priority or impact, the server adds a row to `board_alerts` and runs `BORED_RELAY_COMMAND` with the alert on stdin. A command that exits non-zero is retried every minute, up to 5 times. Each alert names the task, includes what you typed, lists the paths of any pasted images, and ends with the command to reply. The alert for a new task also gives the command to claim it.
 
-The relay is how alerts reach whatever runs your agents. Two examples:
+Two relay commands, for example:
 
 ```sh
 # Append every alert to a file an agent watches.
@@ -82,13 +82,13 @@ approve the checkout fixes
 
 ### Writing cards
 
-A card is read in a second, so each field has one job:
+Each card field has one use:
 
-- **Ask**: what you typed, stored whole and never changed. Until an agent sets a title, the card shows its first line.
+- **Ask**: what you typed, stored as typed. Until an agent sets a title, the card shows its first line.
 - **Title**: what the task is, in about 8 words. At most 64 characters.
 - **Why**: what and why, from the ask. The card shows 2 lines of it.
 - **Action**: the one decision you make or the next step. At most 80 characters, e.g. `Merge #123 now?`
-- **Comment**: everything else.
+- **Comment**: everything else: what changed, links, options.
 
 `src/limits.json` holds the limits. They apply only to what agents write, and the scripts reject longer text with the limit and an example.
 
@@ -113,7 +113,7 @@ bin/board-approval-check <id>   # prints the record and marks it used; exits 1 i
 - Approve and Decline turn into the decision ("Approved 2:13 PM") in the same spot, and neither pane scrolls. When a decision leaves the task with no open request and no unanswered `--ask` (an `--ask` comment newer than your last comment), the server moves it to In progress in the same transaction, with `Approved; waiting on <agent>` or `Declined; waiting on <agent>` on the card. The next `--ask` or `--approve` brings it back to Needs you.
 - Each request is decided once, and every decision is a row in `board_approvals`, which a trigger keeps from being deleted or rewritten.
 
-Anything running as your user can still write to Postgres or read the browser's cookies. With `BORED_NOTIFIER=mac`, each new pairing shows a notification with the command to revoke it.
+Approvals do not stop a process running as your user: it can write to Postgres or read the browser's cookies. With `BORED_NOTIFIER=mac`, each new pairing shows a notification with the command to revoke it.
 
 ## Tests
 
@@ -123,6 +123,18 @@ npm test
 
 `scripts/test.sh` creates a throwaway `bored_test` database, starts a server on port 4802 with alerts only logged, and runs `tests/*.test.mjs`.
 
+## Screenshot
+
+`scripts/sample.sh` fills an empty database with sample tasks and prints the id of the task to open. `scripts/screenshot.mjs <task-id> <port>` writes screenshots to `docs/`.
+
+```sh
+createdb bored_sample
+export BORED_DATABASE_URL=postgres://localhost/bored_sample BORED_PORT=4811 BORED_ALERTS=log BORED_OWNER=you
+npm start &
+sleep 1
+node scripts/screenshot.mjs "$(scripts/sample.sh)" 4811
+```
+
 ## Design
 
-`docs/DESIGN.md` has the design rules. `public/components.js` holds every component, `public/style.css` the tokens, and http://127.0.0.1:4800/components shows them all.
+`docs/DESIGN.md` has the design rules. `public/components.js` holds the components, `public/style.css` the tokens, and http://127.0.0.1:4800/components shows each component.
