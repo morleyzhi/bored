@@ -4,7 +4,7 @@ import { pool } from '../src/db.mjs'
 
 const id = process.argv[2]
 try {
-  if (!/^\d+$/.test(id ?? '')) {
+  if (!/^\d{1,9}$/.test(id ?? '')) {
     console.error('usage: board-approval-check <approval-id>')
     process.exitCode = 2
   } else {

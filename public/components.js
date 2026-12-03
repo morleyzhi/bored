@@ -159,7 +159,7 @@ const refreshTimes = () => document.querySelectorAll('time[data-time]').forEach(
 
 const STATUS_TEXT = { pending: 'Sending…', failed: 'Not sent' }
 const GROUP_MS = 10 * 60 * 1000
-const Avatar = (author) => `<span class="c-avatar c-avatar--${author === SETTINGS.owner ? 'person' : 'agent'}" aria-hidden="true">${esc(author[0].toUpperCase())}</span>`
+const Avatar = (author) => `<span class="c-avatar c-avatar--${author === SETTINGS.owner ? 'person' : 'agent'}" aria-hidden="true">${esc(author.charAt(0).toUpperCase())}</span>`
 const messageStatus = (comment) => (comment.status ? `<span class="c-message__status c-message__status--${comment.status}">${STATUS_TEXT[comment.status]}${comment.status === 'failed' ? ` ${Button({ label: 'Retry', 'data-retry': comment.localId })}` : ''}</span>` : '')
 
 const Comment = (comment, { isContinued = false } = {}) => `<div class="c-message ${isContinued ? 'c-message--continued' : ''} ${comment.status ? `c-message--${comment.status}` : ''}" ${attrs({ 'data-local': comment.localId })}>

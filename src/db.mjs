@@ -31,7 +31,7 @@ export const inTransaction = async (run) => {
 
 export const migrate = async () => {
   const dir = join(ROOT, 'migrations')
-  for (const file of (await readdir(dir)).sort()) await pool.query(await readFile(join(dir, file), 'utf8'))
+  for (const file of (await readdir(dir)).filter((name) => name.endsWith('.sql')).sort()) await pool.query(await readFile(join(dir, file), 'utf8'))
 }
 
 export const DECISION_NOTES = ['Approved', 'Declined']

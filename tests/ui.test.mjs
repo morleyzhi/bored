@@ -63,3 +63,24 @@ test('an upload that fails after its chip was removed leaves the other images', 
   assert.equal(await page.locator('#commentForm .c-attachment').count(), 1)
   await page.close()
 })
+
+test('a malformed address hash does not break the page', async () => {
+  const page = await browser.newPage()
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.goto(`${BASE}/#%E0%A4%A`, { waitUntil: 'networkidle' })
+  assert.deepEqual(errors, [])
+  await page.close()
+})
+
+test('an agent reply leaves a title being edited focused and unsaved', async () => {
+  const taskId = await newTask('Title edit test')
+  const page = await browser.newPage()
+  await page.goto(`${BASE}/#${taskId}`, { waitUntil: 'networkidle' })
+  await page.fill('[data-edit="title"]', 'Half-typed title')
+  run('board-reply', [taskId, 'An agent reply.', '--as', 'test-agent'])
+  await page.waitForTimeout(1500)
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.edit), 'title')
+  assert.equal((await db.query('select title from board_items where id = $1', [taskId])).rows[0].title, 'Title edit test')
+  await page.close()
+})

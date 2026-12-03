@@ -6,7 +6,7 @@ const [command, value] = process.argv.slice(2)
 try {
   if (command === '--list') {
     for (const pairing of await listPairings()) console.log(`${pairing.id}  paired ${pairing.created.toISOString()}  ${pairing.revoked_at ? `revoked ${pairing.revoked_at.toISOString()}` : 'active'}  ${pairing.user_agent ?? ''}`)
-  } else if (command === '--revoke' && value) {
+  } else if (command === '--revoke' && /^(\d{1,9}|all)$/.test(value ?? '')) {
     const revoked = await revokePairings(value)
     console.log(revoked.length ? `revoked pairing ${revoked.map((row) => row.id).join(', ')}` : 'no active pairing matched')
   } else if (!command) {

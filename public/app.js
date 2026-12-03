@@ -63,7 +63,7 @@ const notifyReplies = (items) => {
   localStorage.setItem(NOTIFIED_KEY, [notifiedUpTo, ...fresh.map(lastReplyAt)].sort().pop())
 }
 
-const openId = () => decodeURIComponent(location.hash.slice(1))
+const openId = () => location.hash.slice(1)
 
 const load = async () => {
   view.board = await api('/items')
@@ -71,8 +71,8 @@ const load = async () => {
   const open = view.board.items.find((item) => item.id === openId())
   const hasNewReply = open && view.shownReplies !== undefined && open.agent_reply_times.length !== view.shownReplies
   const isEditingPanel = document.activeElement?.closest('#detail select, #detail input')
-  const hasNewFields = open && view.shownUpdated !== undefined && open.updated !== view.shownUpdated && !isEditingPanel
-  if (hasNewReply || hasNewFields) await renderDetail(open.id, { scrollToLatest: hasNewReply })
+  const hasNewFields = open && view.shownUpdated !== undefined && open.updated !== view.shownUpdated
+  if (!isEditingPanel && (hasNewReply || hasNewFields)) await renderDetail(open.id, { scrollToLatest: hasNewReply })
   notifyReplies(view.board.items)
 }
 

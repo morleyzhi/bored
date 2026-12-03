@@ -6,7 +6,7 @@ import vm from 'node:vm'
 
 const storage = new Map()
 const context = vm.createContext({ URL, localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) } })
-vm.runInContext(`${readFileSync(join(import.meta.dirname, '..', 'public', 'components.js'), 'utf8')}\nglobalThis.exported = { Link, Markdown }`, context)
+vm.runInContext(`${readFileSync(join(import.meta.dirname, '..', 'public', 'components.js'), 'utf8')}\nglobalThis.exported = { Avatar, Link, Markdown }`, context)
 const { Link } = context.exported
 
 test('Link renders a javascript: URL as plain text', () => {
@@ -23,4 +23,8 @@ test('Link keeps an https URL as a link', () => {
 
 test('bold markers inside a URL leave the link intact', () => {
   assert.match(context.exported.Markdown('See https://example.com/a**b**c'), /href="https:\/\/example.com\/a\*\*b\*\*c"/)
+})
+
+test('Avatar renders an empty author without throwing', () => {
+  assert.match(context.exported.Avatar(''), /c-avatar--agent/)
 })

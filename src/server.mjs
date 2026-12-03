@@ -139,9 +139,9 @@ const handle = async (req, res) => {
   if (req.method === 'GET' && path === '/api/events') return openEventStream(req, res)
   if (req.method === 'GET' && path === '/api/approvals/state') return send(res, 200, await approvalState(req, res))
   if (req.method === 'POST' && path === '/api/pair') return pairBrowser(req, res)
-  const decisionMatch = path.match(/^\/api\/approvals\/(\d+)$/)
+  const decisionMatch = path.match(/^\/api\/approvals\/(\d{1,9})$/)
   if (req.method === 'POST' && decisionMatch) return send(res, 200, await decideRequest(req, Number(decisionMatch[1])))
-  const imageMatch = path.match(/^\/api\/images\/(\d+)$/)
+  const imageMatch = path.match(/^\/api\/images\/(\d{1,9})$/)
   if (req.method === 'GET' && imageMatch) return sendImage(res, imageMatch[1])
   if (req.method === 'POST' && path === '/api/images') {
     const image = await readImage(req)

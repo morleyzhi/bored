@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { request } from 'node:http'
 import { spawnSync } from 'node:child_process'
+import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const BASE = process.env.BORED_TEST_URL
@@ -64,4 +65,35 @@ test('a character split across two body chunks arrives whole', async () => {
   const splitAt = body.indexOf(Buffer.from('😀')) + 2
   const { body: response } = await send({ ...NEW_TASK, chunks: [body.subarray(0, splitAt), body.subarray(splitAt)] })
   assert.equal(JSON.parse(response).ask, 'Smile 😀 please')
+})
+
+const BIG_ID = '99999999999'
+const BIN = join(import.meta.dirname, '..', 'bin')
+
+test('an image id past the database integer range gets 404', async () => {
+  assert.equal((await send({ path: `/api/images/${BIG_ID}` })).status, 404)
+})
+
+test('a pairing cookie with an id past the database integer range reads as unpaired', async () => {
+  const { status, body } = await send({ path: '/api/approvals/state', headers: { cookie: `board_pairing=${BIG_ID}.secret` } })
+  assert.equal(status, 200)
+  assert.equal(JSON.parse(body).isPaired, false)
+})
+
+test('board-pair --revoke with an id that is not a number prints the usage', () => {
+  const result = spawnSync(join(BIN, 'board-pair'), ['--revoke', 'abc'], { encoding: 'utf8', env: process.env })
+  assert.equal(result.status, 2)
+  assert.match(result.stderr, /usage: board-pair/)
+})
+
+test('migrations skip files that are not .sql', () => {
+  const stray = join(import.meta.dirname, '..', 'migrations', '.DS_Store')
+  writeFileSync(stray, 'not sql')
+  try {
+    const migrate = "const { migrate, pool } = await import('./src/db.mjs'); await migrate(); await pool.end()"
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', migrate], { cwd: join(import.meta.dirname, '..'), encoding: 'utf8', env: process.env })
+    assert.equal(result.status, 0, result.stderr)
+  } finally {
+    rmSync(stray)
+  }
 })

@@ -51,7 +51,7 @@ export const cookieValue = (header) => header?.split(';').map((part) => part.tri
 
 export const pairingFromCookie = async (header) => {
   const [id, secret] = (cookieValue(header) ?? '').split('.')
-  if (!/^\d+$/.test(id ?? '') || !secret) return null
+  if (!/^\d{1,9}$/.test(id ?? '') || !secret) return null
   const [pairing] = await query('select id from board_pairings where id = $1 and secret_hash = $2 and revoked_at is null', [id, sha256(secret)])
   return pairing?.id ?? null
 }
