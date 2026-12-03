@@ -25,3 +25,10 @@ test('with terminal-notifier the banner opens the board item', () => {
   assert.equal(file, join(dir, 'terminal-notifier'))
   assert.match(argAfter(args, '-open'), /\/#M1$/)
 })
+
+const { plainText } = await import('../src/notify.mjs')
+
+test('notification text drops markdown, keeps link text and drops URLs', () => {
+  const reply = '**Done.** See [the PR](https://github.com/o/r/pull/1) and `mem board list`.\n\n- first\n- second\n\n```copy\nT-1 T-2\n```\nLog: https://example.com/log'
+  assert.equal(plainText(reply), 'Done. See the PR and mem board list. • first • second T-1 T-2 Log:')
+})

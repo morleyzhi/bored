@@ -12,6 +12,16 @@ const findOnPath = (name, path) => (path ?? '').split(delimiter).map((dir) => jo
 const run = (file, args) => new Promise((done) => execFile(file, args, (error) => done(error?.message)))
 
 const notAFlag = (text) => text.replace(/^-/, '\u2022')
+export const plainText = (markdown) => markdown
+  .replace(/^```.*$/gm, '')
+  .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+  .replace(/https?:\/\/\S+/g, '')
+  .replace(/(\*\*|__)(.+?)\1/g, '$2')
+  .replace(/`([^`]+)`/g, '$1')
+  .replace(/^\s*(?:[-*]|\d+\.)\s+/gm, '• ')
+  .replace(/^\s*(?:#+|>)\s*/gm, '')
+  .replace(/\s+/g, ' ')
+  .trim()
 export const terminalNotifierArgs = ({ title, body, itemId }) =>
   ['-title', APP_NAME, '-subtitle', notAFlag(title), '-message', notAFlag(body), '-open', `${BOARD_URL}/#${encodeURIComponent(itemId)}`, '-group', `board-${itemId}`]
 
@@ -35,6 +45,6 @@ const runReplyHook = ({ item, comment }) => {
 
 export const notifyAgentReply = async ({ item, comment }) => {
   const title = `${item.id} ${item.title}`
-  const [macError] = await Promise.all([macNotification({ title, body: comment.body.slice(0, 120), itemId: item.id }), runReplyHook({ item, comment })])
+  const [macError] = await Promise.all([macNotification({ title, body: plainText(comment.body).slice(0, 120), itemId: item.id }), runReplyHook({ item, comment })])
   if (macError) console.error('mac notification failed:', macError)
 }
