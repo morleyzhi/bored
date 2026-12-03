@@ -21,6 +21,12 @@ const recentTaskIds = (open) => {
   return new Set(byActivity.filter((item, index) => index < RECENT_COUNT || isFresh(item)).map((item) => item.id))
 }
 
+const pointer = { x: -1, y: -1 }
+document.addEventListener('pointermove', (event) => Object.assign(pointer, { x: event.clientX, y: event.clientY }))
+const cardUnderPointer = () => document.elementFromPoint(pointer.x, pointer.y)?.closest('#board [data-open]')?.dataset.open
+const MOVED_CARD_MS = 1000
+const isCardJustMoved = () => Date.now() - (view.cardMovedAt ?? 0) < MOVED_CARD_MS
+
 const renderBoard = () => {
   const { items, today } = view.board
   const you = items.filter((item) => item.state === 'you')
@@ -34,7 +40,9 @@ const renderBoard = () => {
   const groups = [['Needs you', you.map(card())], ['Recent', recent.map(card({ isRecent: true }))], ['In progress', work.map(card())], ['Backlog', backlog.map(card())]]
   const sections = groups.filter(([, cards]) => cards.length).map(([label, cards]) => Section({ body: GroupHeader({ label: esc(label) }) + Grid(cards) }))
   if (doneThisWeek.length) sections.push(Section({ body: DoneHeader(done.length) + (isDoneOpen() ? List(done.map(DoneRow), 'Nothing done today.') : '') }))
+  const cardBefore = cardUnderPointer()
   $('#board').innerHTML = sections.join('')
+  if (cardUnderPointer() !== cardBefore) view.cardMovedAt = Date.now()
 }
 
 const DONE_OPEN_KEY = 'board:doneOpen'
@@ -349,6 +357,7 @@ document.addEventListener('click', (event) => {
   if (range) view.range = range
   if (range) renderBoard()
   const opener = target.closest('[data-open]')
+  if (opener?.closest('#board') && isCardJustMoved()) return
   if (opener) location.hash = opener.dataset.open
 })
 
