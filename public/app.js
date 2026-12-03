@@ -122,7 +122,8 @@ const uploadImage = async (form, file) => {
     if (!res.ok) throw new Error(data.error)
     Object.assign(image, { id: data.id, status: 'ready' })
   } catch (error) {
-    form.images.splice(form.images.indexOf(image), 1)
+    const index = form.images.indexOf(image)
+    if (index !== -1) form.images.splice(index, 1)
     showComposerError(liveForm(form), error.message)
   }
   syncComposer(liveForm(form))
@@ -278,14 +279,16 @@ const decideRequest = async (button) => {
   view.decisionAnchor = { requestId, top: row.getBoundingClientRect().top, until: Date.now() + ANCHOR_MS }
   row.innerHTML = what + DecisionFlag(decision === 'approve' ? 'approved' : 'declined', new Date())
   leaveNeedsYou({ itemId, decision, agent: row.dataset.agent })
+  let errorText = ''
   try {
     await api(`/approvals/${requestId}`, { method: 'POST', body: { decision } })
-    $('#detailError').textContent = ''
   } catch (error) {
-    $('#detailError').textContent = error.message
+    errorText = error.message
     await load()
   }
-  if (openId() === itemId) await renderDetail(itemId)
+  if (openId() !== itemId) return
+  await renderDetail(itemId)
+  $('#detailError').textContent = errorText
 }
 
 document.addEventListener('submit', async (event) => {

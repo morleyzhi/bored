@@ -1,0 +1,65 @@
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { join } from 'node:path'
+import pg from 'pg'
+import { chromium } from 'playwright'
+
+const BASE = process.env.BORED_TEST_URL
+const DATABASE_URL = process.env.BORED_DATABASE_URL ?? ''
+if (!BASE || !DATABASE_URL.endsWith('/bored_test')) throw new Error('Run the tests with scripts/test.sh, which uses the bored_test database')
+const BIN = join(import.meta.dirname, '..', 'bin')
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+const db = new pg.Client({ connectionString: DATABASE_URL })
+const run = (name, args) => spawnSync(join(BIN, name), args, { encoding: 'utf8', env: process.env })
+const newTask = async (ask) => (await (await fetch(`${BASE}/api/items`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE }, body: JSON.stringify({ ask }) })).json()).id
+let browser
+
+before(async () => {
+  await db.connect()
+  browser = await chromium.launch()
+})
+
+after(async () => {
+  await browser.close()
+  await db.end()
+})
+
+const pastePngs = (page, count) => page.evaluate(({ base64, count }) => {
+  const transfer = new DataTransfer()
+  for (let index = 0; index < count; index += 1) transfer.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], `dot${index}.png`, { type: 'image/png' }))
+  document.querySelector('#commentForm textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }))
+}, { base64: PNG, count })
+
+test('a failed decision keeps its error message on screen', async () => {
+  const taskId = await newTask('Decision error test')
+  run('board-reply', ['--approve', 'post_review', '--target', 'app#1@abcdef1', taskId, 'Approve to post.', '--as', 'test-agent'])
+  const page = await browser.newPage()
+  await page.route('**/api/approvals/state', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ isEnabled: true, isPaired: true }) }))
+  await page.route(/\/api\/approvals\/\d+$/, (route) => route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: 'This browser is not paired.' }) }))
+  await page.goto(`${BASE}/#${taskId}`, { waitUntil: 'networkidle' })
+  await page.click('[data-decide$=":approve"]')
+  await page.waitForTimeout(1000)
+  assert.match(await page.textContent('#detailError'), /not paired/)
+  await page.close()
+})
+
+test('an upload that fails after its chip was removed leaves the other images', async () => {
+  const taskId = await newTask('Upload removal test')
+  const page = await browser.newPage()
+  let uploads = 0
+  await page.route('**/api/images', async (route) => {
+    uploads += 1
+    if (uploads === 1) return route.continue()
+    await new Promise((done) => setTimeout(done, 500))
+    return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Upload failed' }) })
+  })
+  await page.goto(`${BASE}/#${taskId}`, { waitUntil: 'networkidle' })
+  await page.waitForSelector('#commentForm textarea')
+  await pastePngs(page, 2)
+  await page.waitForSelector('[data-remove-image="1"]')
+  await page.click('[data-remove-image="1"]')
+  await page.waitForTimeout(1000)
+  assert.equal(await page.locator('#commentForm .c-attachment').count(), 1)
+  await page.close()
+})
