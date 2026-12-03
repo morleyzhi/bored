@@ -173,6 +173,19 @@ export const setItemFields = async ({ itemId, fields }) => {
   return (await getItem(itemId)).item
 }
 
+export const closeItem = async ({ itemId, message, author }) => {
+  const found = await getItem(itemId)
+  if (!found) throw new InputError(`No task ${itemId}`)
+  const text = typeof message === 'string' ? message.trim() : ''
+  const lastAgent = found.comments.findLast((comment) => comment.author !== CONFIG.owner)?.author ?? null
+  await inTransaction(async (run) => {
+    await run(`update board_items set state = 'done', holder = null, updated = now(),
+      done_at = coalesce(done_at, (now() at time zone ${TIMEZONE})::date) where id = $1`, [itemId])
+    await run('insert into board_comments (item_id, author, body) values ($1, $2, $3)', [itemId, author, `Closed by ${author}${text ? `: ${text}` : ''}`])
+  })
+  return { item: (await getItem(itemId)).item, message: text, notify: found.item.holder ?? lastAgent }
+}
+
 export const askOwner = async ({ itemId, action }) => {
   await query(`update board_items set state = 'you', action = $2, updated = now(),
     waiting_on = case when action = any($3) then null else waiting_on end where id = $1`, [itemId, checkLength('action', action), DECISION_NOTES])

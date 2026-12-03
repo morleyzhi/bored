@@ -83,6 +83,8 @@ export const alertAgents = async ({ item, what, author = CONFIG.owner, isNewTask
   await relayToAgents(item.id, lines.join('\n'))
 }
 
+export const closeNotice = ({ id, author, message }) => `[Board ${id} closed by ${author}]: ${message.replace(/\.$/, '') || 'no message'}. No reply needed.`
+
 export const relayToAgents = async (itemId, text) => {
   if (IS_LOG_ONLY) return console.log(new Date().toISOString(), `alert (log only, not queued)\n${text}`)
   await queueAlert(itemId, text)

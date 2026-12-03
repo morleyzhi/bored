@@ -280,3 +280,27 @@ test('message thumbnails keep a fixed 112 px square even when the image does not
 test('a thumbnail whose image fails shows a placeholder instead of a broken icon', async () => {
   assert.deepEqual((await missingThumbs()).map(({ isBroken, isImageShown }) => [isBroken, isImageShown]), [[true, false], [true, false]])
 })
+
+test('Close task in the panel closes the task with the typed message', async () => {
+  const taskId = await newTask('Close from the panel test')
+  const page = await browser.newPage()
+  await page.goto(`${BASE}/#${taskId}`, { waitUntil: 'networkidle' })
+  await page.click('[data-close-task]')
+  await page.fill('[data-close-form] input[name="message"]', 'Cancelled, not needed')
+  await page.click('[data-close-form] button[type="submit"]')
+  await page.waitForSelector('text=Closed by owner: Cancelled, not needed')
+  assert.equal((await db.query('select state from board_items where id = $1', [taskId])).rows[0].state, 'done')
+  assert.equal(await page.locator('[data-close-task]').count(), 0)
+  await page.close()
+})
+
+test('Cancel in the Close task field leaves the task open', async () => {
+  const taskId = await newTask('Cancel close test')
+  const page = await browser.newPage()
+  await page.goto(`${BASE}/#${taskId}`, { waitUntil: 'networkidle' })
+  await page.click('[data-close-task]')
+  await page.click('[data-close-cancel]')
+  assert.equal(await page.locator('[data-close-form]').count(), 0)
+  assert.equal((await db.query('select state from board_items where id = $1', [taskId])).rows[0].state, 'work')
+  await page.close()
+})

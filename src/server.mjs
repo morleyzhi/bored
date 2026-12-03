@@ -1,14 +1,14 @@
 import { createServer } from 'node:http'
 import { open, readFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
-import { alertAgents, deliverPending, relayToAgents } from './alerts.mjs'
+import { alertAgents, closeNotice, deliverPending, relayToAgents } from './alerts.mjs'
 import { CONFIG } from './config.mjs'
 import { COOKIE, ConflictError, cookieValue, decide, ForbiddenError, isEnabled, pairingFromCookie, redeemPairCode, requestsForItem } from './approvals.mjs'
 import { listenForChanges, markRendered, openEventStream } from './events.mjs'
 import { LIMITS } from './limits.mjs'
 import { IMAGE_TYPES, readImage, saveImageFile } from './images.mjs'
 import { LOCAL_IMAGE_TYPES, MissingImageError, resolveLocalImage } from './localImages.mjs'
-import { addComment, addImage, attachImages, createItem, getImage, getItem, InputError, listItems, migrate, updateItem } from './db.mjs'
+import { addComment, addImage, closeItem, attachImages, createItem, getImage, getItem, InputError, listItems, migrate, updateItem } from './db.mjs'
 
 const PORT = CONFIG.port
 const HOST = '127.0.0.1'
@@ -122,6 +122,11 @@ const routes = [
   ['PATCH', /^\/api\/items\/([\w.-]+)$/, async (body, [id]) => {
     const { item, changed } = await updateItem(id, body)
     if (changed.length) await alertAgents({ item, what: `changed ${changed.join(', ')}` })
+    return item
+  }],
+  ['POST', /^\/api\/items\/([\w.-]+)\/close$/, async (body, [id]) => {
+    const { item, message, notify } = await closeItem({ itemId: id, message: body.message, author: AUTHOR })
+    if (notify) await relayToAgents(id, closeNotice({ id, author: AUTHOR, message }))
     return item
   }],
   ['POST', /^\/api\/items\/([\w.-]+)\/comments$/, async (body, [id]) => {

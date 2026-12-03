@@ -104,7 +104,7 @@ const UnreadDot = (item) => (isUnread(item) ? '<span class="c-dot" title="New ag
 const Flags = (texts) => (texts.length ? `<span class="c-flag">${texts.map(esc).join(' · ')}</span>` : '')
 
 const itemFlags = (item) => Flags([
-  item.last_author === SETTINGS.owner && 'Awaiting agent reply',
+  item.state !== 'done' && item.last_author === SETTINGS.owner && 'Awaiting agent reply',
   item.state === 'work' && !item.holder && 'Unclaimed',
   item.state !== 'done' && Date.now() - new Date(item.updated) > STALE_MS && 'No update in 2+ days',
 ].filter(Boolean))
@@ -117,6 +117,12 @@ const PriorityImpactControl = (item) => `<span class="c-controls">
   ${Select({ label: 'Priority', options: [['', '-'], ...PRIORITY_LEVELS], current: item.priority, 'data-edit': 'priority', 'data-id': item.id })}
   ${Select({ label: 'Impact', options: [['', '-'], ...IMPACT_LEVELS], current: item.impact, 'data-edit': 'impact', 'data-id': item.id })}
 </span>`
+
+const CloseTaskControl = (item, { isOpen = false } = {}) => {
+  if (item.state === 'done') return ''
+  if (!isOpen) return Button({ label: 'Close task', type: 'button', 'data-close-task': item.id })
+  return `<form class="c-close-task" data-close-form="${esc(item.id)}"><input class="c-input" name="message" placeholder="Message to the agent (optional)" aria-label="Message to the agent" autocomplete="off">${Button({ label: 'Close task', variant: 'primary', type: 'submit' })}${Button({ label: 'Cancel', type: 'button', 'data-close-cancel': item.id })}</form>`
+}
 
 const PRIORITY_CODES = { critical: 'P0', high: 'P1', medium: 'P2', low: 'P3' }
 const IMPACT_BARS = { low: 1, medium: 2, high: 3 }

@@ -249,7 +249,7 @@ const renderDetail = async (id, { scrollToLatest = false, keepFocus = false } = 
     header: `${unreadDot}<input class="c-input c-input--title" aria-label="Title" data-edit="title" data-id="${esc(item.id)}" value="${esc(item.title)}">`,
     body: `
     ${Meta([TaskLead(item)])}
-    ${Meta([Select({ label: 'State', options: Object.entries(STATE_LABELS), current: item.state, 'data-edit': 'state', 'data-id': item.id }), PriorityImpactControl(item), itemFlags(item)])}
+    ${Meta([Select({ label: 'State', options: Object.entries(STATE_LABELS), current: item.state, 'data-edit': 'state', 'data-id': item.id }), PriorityImpactControl(item), CloseTaskControl(item), itemFlags(item)])}
     ${FieldList([['Ask', item.ask], ['Waiting on', item.waiting_on], ['Why', item.why], ['Next step', item.action], ['Command', item.cmd], ['Outcome', item.outcome], ['Context', item.context], ['Done', item.done_at]], { moreKey: item.id })}
     ${Images(item.images)}
     ${Meta((item.links ?? []).map((link) => Link(link.u, link.t)))}
@@ -322,6 +322,25 @@ const decideRequest = async (button) => {
   $('#detailError').textContent = errorText
 }
 
+const openCloseForm = (button) => {
+  button.outerHTML = CloseTaskControl({ id: button.dataset.closeTask }, { isOpen: true })
+  $('[data-close-form] input').focus()
+}
+
+document.addEventListener('submit', async (event) => {
+  const form = event.target.closest('[data-close-form]')
+  if (!form) return
+  event.preventDefault()
+  const id = form.dataset.closeForm
+  try {
+    await api(itemPath(id, '/close'), { method: 'POST', body: { message: form.message.value } })
+    $('#detailError').textContent = ''
+  } catch (error) {
+    $('#detailError').textContent = error.message
+  }
+  if (openId() === id) await renderDetail(id)
+})
+
 document.addEventListener('submit', async (event) => {
   if (!event.target.matches('[data-pair]')) return
   event.preventDefault()
@@ -369,6 +388,8 @@ document.addEventListener('click', (event) => {
   const target = event.target
   if (target.closest('[data-jump]')) return jumpTo(target.closest('[data-jump]'))
   if (target.dataset.moreToggle !== undefined) return toggleMore(target)
+  if (target.dataset.closeTask) return openCloseForm(target)
+  if (target.dataset.closeCancel) return (target.closest('[data-close-form]').outerHTML = CloseTaskControl({ id: target.dataset.closeCancel }))
   if (target.dataset.decide) return decideRequest(target)
   if (target.dataset.copy !== undefined) return copyText(target)
   if (target.matches('.c-copy__input')) return target.select()
