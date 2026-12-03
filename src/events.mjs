@@ -15,12 +15,16 @@ export const openEventStream = (req, res) => {
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
   res.write('retry: 2000\n\n')
   tabs.add(res)
-  req.on('close', () => tabs.delete(res))
+  res.on('close', () => tabs.delete(res))
 }
 
-const push = (change) => {
-  for (const tab of tabs) tab.write(`data: ${JSON.stringify(change)}\n\n`)
+const writeToTabs = (text) => {
+  for (const tab of tabs) {
+    if (tab.destroyed || tab.writableEnded) tabs.delete(tab)
+    else tab.write(text)
+  }
 }
+const push = (change) => writeToTabs(`data: ${JSON.stringify(change)}\n\n`)
 
 const notifyOwner = async ({ commentId }) => {
   const found = await getComment(commentId)
@@ -56,28 +60,33 @@ export const markRendered = (commentId) => {
   return { fired: true }
 }
 
-export const listenForChanges = async () => {
-  const client = new pg.Client({ connectionString: CONFIG.databaseUrl })
-  const reconnect = () => {
+const createListener = () => new pg.Client({ connectionString: CONFIG.databaseUrl })
+const ignore = () => {}
+
+export const listenForChanges = async ({ createClient = createListener, retryMs = RECONNECT_MS } = {}) => {
+  const client = createClient()
+  let isReconnecting = false
+  const reconnect = (reason) => {
+    if (isReconnecting) return
+    isReconnecting = true
+    console.error(`change listener ${reason}; reconnecting`)
     client.removeAllListeners()
-    client.end().catch(() => {})
-    setTimeout(listenForChanges, RECONNECT_MS)
+    client.on('error', ignore)
+    client.end().catch(ignore)
+    setTimeout(() => listenForChanges({ createClient, retryMs }), retryMs)
   }
-  client.on('error', (error) => {
-    console.error('change listener lost its connection:', error.message)
-    reconnect()
-  })
+  client.on('error', (error) => reconnect(`lost its connection: ${error.message}`))
+  client.on('end', () => reconnect('connection ended'))
   client.on('notification', ({ payload }) => onChange(JSON.parse(payload)))
   try {
     await client.connect()
     await client.query(`listen ${CHANNEL}`)
     push({ table: 'reconnected' })
   } catch (error) {
-    console.error('change listener could not connect:', error.message)
-    reconnect()
+    reconnect(`could not connect: ${error.message}`)
   }
 }
 
 setInterval(() => {
-  for (const tab of tabs) tab.write(': ping\n\n')
+  writeToTabs(': ping\n\n')
 }, HEARTBEAT_MS).unref()
